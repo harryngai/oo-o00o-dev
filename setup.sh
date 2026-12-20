@@ -19,6 +19,8 @@ DEBIAN_ROOTFS="$PREFIX_DIR/var/lib/proot-distro/installed-rootfs/debian"
 SKIP_UPGRADE=0
 WITH_MOSH=0
 UPDATE_PI=0
+SKIP_FONT=0
+FORCE_FONT=0
 
 usage() {
   cat <<'EOF'
@@ -28,6 +30,8 @@ Options:
   --skip-upgrade   Skip "pkg upgrade -y"
   --with-mosh      Also install mosh in Termux
   --update-pi      Upgrade @earendil-works/pi-coding-agent even if already installed
+  --skip-font      Skip installing the Termux font (~/.termux/font.ttf)
+  --force-font     Replace an existing ~/.termux/font.ttf (creates a backup)
   -h, --help       Show this help message
 EOF
 }
@@ -38,6 +42,8 @@ parse_args() {
       --skip-upgrade) SKIP_UPGRADE=1 ;;
       --with-mosh) WITH_MOSH=1 ;;
       --update-pi) UPDATE_PI=1 ;;
+      --skip-font) SKIP_FONT=1 ;;
+      --force-font) FORCE_FONT=1 ;;
       -h|--help)
         usage
         exit 0
@@ -209,109 +215,67 @@ install_tmux_config() {
 }
 
 install_helpers() {
+  local sub=""
   mkdir -p "$BIN_DIR" "$PROJECTS_DIR"
 
-  cat > "$BIN_DIR/oppo-debian" <<'EOF'
+  if [[ ! -f "$REPO_DIR/bin/oppo" ]]; then
+    printf 'Error: %s/bin/oppo not found.\n' "$REPO_DIR" >&2
+    return 1
+  fi
+  cp "$REPO_DIR/bin/oppo" "$BIN_DIR/oppo"
+  chmod 755 "$BIN_DIR/oppo"
+
+  # Thin compatibility wrappers delegating to the single "oppo" CLI.
+  for sub in debian pi start stop; do
+    cat > "$BIN_DIR/oppo-${sub}" <<EOF
 #!/usr/bin/env bash
-set -euo pipefail
-mkdir -p "$HOME/projects"
-exec proot-distro login debian --shared-tmp --bind "$HOME/projects:/root/projects" --work-dir /root/projects "$@"
+exec "${BIN_DIR}/oppo" ${sub} "\$@"
 EOF
-  chmod 755 "$BIN_DIR/oppo-debian"
-
-  cat > "$BIN_DIR/oppo-pi" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-prefix="${PREFIX:-/data/data/com.termux/files/usr}"
-if command -v termux-wake-lock >/dev/null 2>&1; then
-  termux-wake-lock || true
-fi
-if tmux has-session -t pi 2>/dev/null; then
-  exec tmux attach-session -t pi
-fi
-exec tmux new-session -s pi -n pi "$prefix/bin/oppo-debian -- bash -lc 'pi; exec bash -l'"
-EOF
-  chmod 755 "$BIN_DIR/oppo-pi"
-
-  cat > "$BIN_DIR/oppo-start" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-prefix="${PREFIX:-/data/data/com.termux/files/usr}"
-user_name="$(whoami)"
-lan_ip="<phone-wifi-ip>"
-out=""
-parsed=""
-
-if command -v termux-wake-lock >/dev/null 2>&1; then
-  termux-wake-lock || true
-fi
-if [[ ! -f "$prefix/etc/ssh/ssh_host_ed25519_key" ]]; then
-  ssh-keygen -A
-fi
-if ! pgrep -x sshd >/dev/null 2>&1; then
-  sshd
-fi
-
-if command -v ip >/dev/null 2>&1; then
-  out="$(ip -4 addr show wlan0 2>/dev/null || true)"
-  parsed="$(awk '/inet / {print $2}' <<< "$out" | head -n 1)"
-  parsed="${parsed%%/*}"
-fi
-if [[ -z "$parsed" ]] && command -v ifconfig >/dev/null 2>&1; then
-  out="$(ifconfig wlan0 2>/dev/null || true)"
-  parsed="$(awk '/inet / {print $2}' <<< "$out" | head -n 1)"
-  parsed="${parsed#addr:}"
-fi
-if [[ -n "$parsed" ]]; then
-  lan_ip="$parsed"
-fi
-
-printf 'sshd running on port 8022.\n'
-printf 'Connect from LAN: ssh -p 8022 %s@%s\n' "$user_name" "$lan_ip"
-printf 'Start/attach pi:  oppo-pi\n'
-EOF
-  chmod 755 "$BIN_DIR/oppo-start"
-
-  cat > "$BIN_DIR/oppo-stop" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-pkill -x sshd >/dev/null 2>&1 || true
-if command -v termux-wake-unlock >/dev/null 2>&1; then
-  termux-wake-unlock || true
-fi
-printf 'sshd stopped and wake lock released.\n'
-EOF
-  chmod 755 "$BIN_DIR/oppo-stop"
+    chmod 755 "$BIN_DIR/oppo-${sub}"
+  done
 }
 
 main() {
   local packages=()
+  local font_args=()
   local user_name=""
   local lan_ip=""
 
   parse_args "$@"
   check_termux
 
-  printf '[1/5] Installing Termux packages...\n'
+  printf '[1/6] Installing Termux packages...\n'
   DEBIAN_FRONTEND=noninteractive pkg update -y
   if [[ "$SKIP_UPGRADE" -eq 0 ]]; then
     DEBIAN_FRONTEND=noninteractive pkg upgrade -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold
   fi
 
-  packages=(ca-certificates curl git gh jq openssh proot-distro tmux)
+  packages=(ca-certificates curl git gh jq openssh proot-distro tmux xz-utils)
   if [[ "$WITH_MOSH" -eq 1 ]]; then
     packages+=(mosh)
   fi
   DEBIAN_FRONTEND=noninteractive pkg install -y "${packages[@]}"
 
-  printf '[2/5] Configuring OpenSSH (port 8022)...\n'
+  printf '[2/6] Configuring OpenSSH (port 8022)...\n'
   configure_ssh
 
-  printf '[3/5] Installing tmux config and helper commands...\n'
+  printf '[3/6] Installing Termux font (JetBrainsMonoNL Nerd Font Mono)...\n'
+  if [[ "$SKIP_FONT" -eq 1 ]]; then
+    printf 'Skipped Termux font install (--skip-font).\n'
+  else
+    if [[ "$FORCE_FONT" -eq 1 ]]; then
+      font_args+=(--force)
+    fi
+    if ! bash "$REPO_DIR/scripts/install-font.sh" "${font_args[@]:+"${font_args[@]}"}"; then
+      printf 'Warning: Termux font install failed; run "oppo font" later to retry.\n' >&2
+    fi
+  fi
+
+  printf '[4/6] Installing tmux config and helper commands...\n'
   install_tmux_config
   install_helpers
 
-  printf '[4/5] Setting up proot-distro Debian and pi...\n'
+  printf '[5/6] Setting up proot-distro Debian and pi...\n'
   if [[ ! -d "$DEBIAN_ROOTFS" ]]; then
     proot-distro install debian
   else
@@ -324,10 +288,10 @@ main() {
     --bind "$PROJECTS_DIR:/root/projects" \
     -- env UPDATE_PI="$UPDATE_PI" bash /mnt/oppo-o00o-dev/scripts/debian-setup.sh
 
-  printf '[5/5] Starting sshd and wake lock...\n'
-  "$BIN_DIR/oppo-start"
+  printf '[6/6] Starting sshd and wake lock...\n'
+  "$BIN_DIR/oppo" start
 
-  user_name="$(whoami)"
+  user_name="$(id -un 2>/dev/null || printf '%s' "${USER:-uid-$(id -u)}")"
   lan_ip="$(get_lan_ip || true)"
   if [[ -z "$lan_ip" ]]; then
     lan_ip="<phone-wifi-ip>"
@@ -336,11 +300,13 @@ main() {
   cat <<EOF
 
 === Setup complete ===
+Check status:    oppo              (or: oppo status --fast)
 SSH (LAN):       ssh -p 8022 ${user_name}@${lan_ip}
-Enter Debian:    oppo-debian
-Start/attach pi: oppo-pi
-Start services:  oppo-start
-Stop services:   oppo-stop
+Enter Debian:    oppo debian       (alias: oppo-debian)
+Start/attach pi: oppo pi           (alias: oppo-pi)
+Start services:  oppo start        (alias: oppo-start)
+Stop services:   oppo stop         (alias: oppo-stop)
+Termux font:     oppo font         (add --force to replace)
 Projects folder: ${PROJECTS_DIR} (mounted at /root/projects in Debian)
 EOF
 

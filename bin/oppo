@@ -1,0 +1,433 @@
+#!/usr/bin/env bash
+# Unified CLI for managing and inspecting an Oppo Termux remote pi host.
+
+set -euo pipefail
+
+PREFIX_DIR="${PREFIX:-/data/data/com.termux/files/usr}"
+REPO_DIR="${OPPO_DIR:-$HOME/oppo-o00o-dev}"
+PROJECTS_DIR="$HOME/projects"
+SSH_CONFIG="$PREFIX_DIR/etc/ssh/sshd_config"
+AUTHORIZED_KEYS="$HOME/.ssh/authorized_keys"
+DEBIAN_ROOTFS="$PREFIX_DIR/var/lib/proot-distro/installed-rootfs/debian"
+STATE_DIR="$HOME/.local/state/oppo-o00o-dev"
+WAKELOCK_STATE="$STATE_DIR/wakelock"
+FONT_DEST="$HOME/.termux/font.ttf"
+FONT_STATE="$STATE_DIR/font"
+
+usage() {
+  cat <<'EOF'
+Usage: oppo [command] [options]
+
+Commands:
+  status [--fast]  Show full Oppo Termux, SSH, tmux, font, Debian, and pi status (default)
+  start            Acquire wake lock and start sshd
+  stop             Stop sshd and release wake lock
+  debian [args...] Enter proot-distro Debian with ~/projects mounted at /root/projects
+  pi               Acquire wake lock and attach/start the tmux "pi" session
+  font [--force]   Install or reinstall the Termux font (JetBrainsMonoNL Nerd Font Mono)
+  -h, --help       Show this help message
+EOF
+}
+
+get_user_name() {
+  local name=""
+  name="$(id -un 2>/dev/null || true)"
+  if [[ -n "$name" ]]; then
+    printf '%s\n' "$name"
+  elif [[ -n "${USER:-}" ]]; then
+    printf '%s\n' "$USER"
+  else
+    printf 'uid-%s\n' "$(id -u)"
+  fi
+}
+
+get_lan_ip() {
+  local out=""
+  local ip_addr=""
+
+  if command -v ip >/dev/null 2>&1; then
+    out="$(ip -4 addr show wlan0 2>/dev/null || true)"
+    if [[ -n "$out" ]]; then
+      ip_addr="$(awk '/inet / {print $2}' <<< "$out" | head -n 1)"
+      ip_addr="${ip_addr%%/*}"
+      if [[ -n "$ip_addr" ]]; then
+        printf '%s\n' "$ip_addr"
+        return 0
+      fi
+    fi
+  fi
+
+  if command -v ifconfig >/dev/null 2>&1; then
+    out="$(ifconfig wlan0 2>/dev/null || true)"
+    if [[ -n "$out" ]]; then
+      ip_addr="$(awk '/inet / {print $2}' <<< "$out" | head -n 1)"
+      ip_addr="${ip_addr#addr:}"
+      if [[ -n "$ip_addr" ]]; then
+        printf '%s\n' "$ip_addr"
+        return 0
+      fi
+    fi
+  fi
+
+  return 1
+}
+
+get_ssh_port() {
+  local port=""
+  if [[ -f "$SSH_CONFIG" ]]; then
+    port="$(awk '
+      /^[[:space:]]*Port[[:space:]]+[0-9]+/ { p=$2 }
+      END { if (p != "") print p }
+    ' "$SSH_CONFIG" 2>/dev/null || true)"
+  fi
+  if [[ "$port" =~ ^[0-9]+$ ]] && (( port >= 1 && port <= 65535 )); then
+    printf '%s\n' "$port"
+  else
+    printf '8022\n'
+  fi
+}
+
+get_password_auth() {
+  local val=""
+  if [[ -f "$SSH_CONFIG" ]]; then
+    val="$(awk '
+      /^[[:space:]]*PasswordAuthentication[[:space:]]+/ { v=tolower($2) }
+      END { if (v != "") print v }
+    ' "$SSH_CONFIG" 2>/dev/null || true)"
+  fi
+  if [[ -n "$val" ]]; then
+    printf '%s\n' "$val"
+  else
+    printf 'default (yes)\n'
+  fi
+}
+
+count_authorized_keys() {
+  local count=0
+  local line=""
+  if [[ ! -s "$AUTHORIZED_KEYS" ]]; then
+    printf '0\n'
+    return 0
+  fi
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    case "$line" in
+      ssh-ed25519\ *|ssh-rsa\ *|ecdsa-sha2-nistp*\ *|sk-ssh-ed25519@*\ *|sk-ecdsa-sha2-nistp256@*\ *)
+        count=$((count + 1))
+        ;;
+    esac
+  done < "$AUTHORIZED_KEYS"
+  printf '%d\n' "$count"
+}
+
+record_wakelock() {
+  local state="$1"
+  mkdir -p "$STATE_DIR"
+  printf '%s %s\n' "$state" "$(date +%Y.%m.%d\ %H:%M)" > "$WAKELOCK_STATE"
+}
+
+cmd_start() {
+  local user_name=""
+  local lan_ip=""
+  local ssh_port=""
+
+  if command -v termux-wake-lock >/dev/null 2>&1; then
+    if termux-wake-lock 2>/dev/null; then
+      record_wakelock "on"
+    fi
+  fi
+  if [[ ! -f "$PREFIX_DIR/etc/ssh/ssh_host_ed25519_key" ]]; then
+    ssh-keygen -A
+  fi
+  if ! pgrep -x sshd >/dev/null 2>&1; then
+    sshd
+  fi
+
+  user_name="$(get_user_name)"
+  ssh_port="$(get_ssh_port)"
+  lan_ip="$(get_lan_ip || true)"
+  if [[ -z "$lan_ip" ]]; then
+    lan_ip="<phone-wifi-ip>"
+  fi
+
+  printf 'sshd running on port %s.\n' "$ssh_port"
+  printf 'Connect from LAN: ssh -p %s %s@%s\n' "$ssh_port" "$user_name" "$lan_ip"
+  printf 'Start/attach pi:  oppo pi\n'
+}
+
+cmd_stop() {
+  pkill -x sshd >/dev/null 2>&1 || true
+  if command -v termux-wake-unlock >/dev/null 2>&1; then
+    termux-wake-unlock 2>/dev/null || true
+  fi
+  record_wakelock "off"
+  printf 'sshd stopped and wake lock released.\n'
+}
+
+cmd_debian() {
+  mkdir -p "$PROJECTS_DIR"
+  exec proot-distro login debian --shared-tmp --bind "$PROJECTS_DIR:/root/projects" --work-dir /root/projects "$@"
+}
+
+cmd_pi() {
+  if command -v termux-wake-lock >/dev/null 2>&1; then
+    if termux-wake-lock 2>/dev/null; then
+      record_wakelock "on"
+    fi
+  fi
+  if tmux has-session -t pi 2>/dev/null; then
+    exec tmux attach-session -t pi
+  fi
+  exec tmux new-session -s pi -n pi "$PREFIX_DIR/bin/oppo debian -- bash -lc 'pi; exec bash -l'"
+}
+
+cmd_font() {
+  local script="$REPO_DIR/scripts/install-font.sh"
+  if [[ ! -f "$script" ]]; then
+    printf 'Error: %s not found.\n' "$script" >&2
+    exit 1
+  fi
+  exec bash "$script" "$@"
+}
+
+print_kv() {
+  printf '  %-16s %s\n' "$1" "$2"
+}
+
+cmd_status() {
+  local fast=0
+  local maker=""
+  local model=""
+  local android_ver=""
+  local user_name=""
+  local arch=""
+  local bat_raw=""
+  local bat_line="unavailable (termux-api not installed)"
+  local wl_line="unknown (run oppo start/stop to track)"
+  local df_line="unavailable"
+  local mem_line="unavailable"
+  local font_line="default system font (run: oppo font)"
+  local font_size=""
+  local font_label=""
+  local lan_ip=""
+  local ssh_port=""
+  local ssh_pids=""
+  local pw_auth=""
+  local key_count="0"
+  local mosh_line="no"
+  local tmux_line="not installed"
+  local tmux_sessions=""
+  local pi_session="missing"
+  local repo_line="missing ($REPO_DIR)"
+  local repo_branch=""
+  local repo_commit=""
+  local repo_dirty=""
+  local proj_count="0"
+  local deb_out=""
+  local deb_ver=""
+  local deb_node=""
+  local deb_pi=""
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --fast) fast=1 ;;
+      -h|--help)
+        usage
+        exit 0
+        ;;
+      *)
+        printf 'Error: unknown option for status: %s\n' "$1" >&2
+        exit 2
+        ;;
+    esac
+    shift
+  done
+
+  if command -v getprop >/dev/null 2>&1; then
+    maker="$(getprop ro.product.manufacturer 2>/dev/null || true)"
+    model="$(getprop ro.product.model 2>/dev/null || true)"
+    android_ver="$(getprop ro.build.version.release 2>/dev/null || true)"
+  fi
+  user_name="$(get_user_name)"
+  arch="$(uname -m)"
+
+  printf '== Device & Termux ==\n'
+  if [[ -n "$maker" || -n "$model" ]]; then
+    print_kv "Device" "${maker:+$maker }${model:-unknown}"
+  else
+    print_kv "Device" "unknown (getprop unavailable)"
+  fi
+  print_kv "Android" "${android_ver:-unknown}"
+  print_kv "Termux" "${TERMUX_VERSION:-not set}"
+  print_kv "User / Arch" "${user_name} / ${arch}"
+
+  printf '\n== Resources ==\n'
+  if command -v termux-battery-status >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+    if command -v timeout >/dev/null 2>&1; then
+      bat_raw="$(timeout 3 termux-battery-status 2>/dev/null || true)"
+    else
+      bat_raw="$(termux-battery-status 2>/dev/null || true)"
+    fi
+    if [[ -n "$bat_raw" ]]; then
+      bat_line="$(jq -r '"\(.percentage)% (\(.status), \(.plugged), \(.temperature)C)"' <<< "$bat_raw" 2>/dev/null || printf 'unavailable')"
+    fi
+  fi
+  print_kv "Battery" "$bat_line"
+
+  if [[ -s "$WAKELOCK_STATE" ]]; then
+    wl_line="$(head -n 1 "$WAKELOCK_STATE") (tracked)"
+  fi
+  print_kv "Wake lock" "$wl_line"
+
+  if command -v df >/dev/null 2>&1; then
+    df_line="$(df -h "$HOME" 2>/dev/null | awk 'NR==2 {printf "%s free / %s total (%s used)", $4, $2, $5}' || true)"
+    if [[ -z "$df_line" ]]; then
+      df_line="unavailable"
+    fi
+  fi
+  print_kv "Storage" "$df_line"
+
+  if command -v free >/dev/null 2>&1; then
+    mem_line="$(free -h 2>/dev/null | awk '/^Mem:/ {printf "%s avail / %s total", ($7 != "" ? $7 : $4), $2}' || true)"
+    if [[ -z "$mem_line" ]]; then
+      mem_line="unavailable"
+    fi
+  fi
+  print_kv "Memory" "$mem_line"
+
+  printf '\n== Font ==\n'
+  if [[ -s "$FONT_DEST" ]]; then
+    font_size="$(du -h "$FONT_DEST" 2>/dev/null | awk '{print $1}' || true)"
+    if [[ -s "$FONT_STATE" ]]; then
+      font_label="$(head -n 1 "$FONT_STATE")"
+    else
+      font_label="custom"
+    fi
+    font_line="${font_label} (${font_size:-?}, ${FONT_DEST})"
+  fi
+  print_kv "Termux font" "$font_line"
+
+  printf '\n== Network & SSH ==\n'
+  lan_ip="$(get_lan_ip || true)"
+  ssh_port="$(get_ssh_port)"
+  pw_auth="$(get_password_auth)"
+  key_count="$(count_authorized_keys)"
+  print_kv "Wi-Fi IP" "${lan_ip:-unavailable}"
+
+  if command -v pgrep >/dev/null 2>&1; then
+    ssh_pids="$(pgrep -x sshd 2>/dev/null | tr '\n' ' ' || true)"
+    ssh_pids="${ssh_pids% }"
+  fi
+  if [[ -n "$ssh_pids" ]]; then
+    print_kv "sshd" "running (pid ${ssh_pids}, port ${ssh_port})"
+  else
+    print_kv "sshd" "stopped (port ${ssh_port})"
+  fi
+  print_kv "Auth keys" "${key_count} key(s) in ~/.ssh/authorized_keys"
+  print_kv "PasswordAuth" "$pw_auth"
+  if command -v mosh-server >/dev/null 2>&1; then
+    mosh_line="installed"
+  fi
+  print_kv "mosh" "$mosh_line"
+  print_kv "LAN command" "ssh -p ${ssh_port} ${user_name}@${lan_ip:-<phone-wifi-ip>}"
+
+  printf '\n== tmux ==\n'
+  if command -v tmux >/dev/null 2>&1; then
+    tmux_sessions="$(tmux list-sessions -F '#S (#{session_windows}w, #{?session_attached,attached,detached})' 2>/dev/null || true)"
+    if [[ -n "$tmux_sessions" ]]; then
+      tmux_line="$(tr '\n' '; ' <<< "$tmux_sessions")"
+      tmux_line="${tmux_line%; }"
+      if tmux has-session -t pi 2>/dev/null; then
+        pi_session="active"
+      fi
+    else
+      tmux_line="no active sessions"
+    fi
+  fi
+  print_kv "Sessions" "$tmux_line"
+  print_kv "pi session" "$pi_session"
+
+  printf '\n== Repo & Projects ==\n'
+  if [[ -d "$REPO_DIR/.git" ]]; then
+    repo_branch="$(git -C "$REPO_DIR" branch --show-current 2>/dev/null || printf 'detached')"
+    repo_commit="$(git -C "$REPO_DIR" rev-parse --short HEAD 2>/dev/null || printf 'unknown')"
+    repo_dirty="$(git -C "$REPO_DIR" status --porcelain 2>/dev/null || true)"
+    if [[ -n "$repo_dirty" ]]; then
+      repo_line="${repo_branch}@${repo_commit} (dirty)"
+    else
+      repo_line="${repo_branch}@${repo_commit} (clean)"
+    fi
+  fi
+  print_kv "oppo-o00o-dev" "$repo_line"
+
+  if [[ -d "$PROJECTS_DIR" ]]; then
+    proj_count="$(find "$PROJECTS_DIR" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l | tr -d ' ')"
+  fi
+  print_kv "~/projects" "${proj_count} item(s)"
+
+  printf '\n== Debian & pi ==\n'
+  if [[ ! -d "$DEBIAN_ROOTFS" ]]; then
+    print_kv "Debian" "not installed"
+    return 0
+  fi
+
+  if [[ "$fast" -eq 1 ]]; then
+    print_kv "Debian" "installed (skipped probe via --fast)"
+    return 0
+  fi
+
+  if command -v proot-distro >/dev/null 2>&1; then
+    if command -v timeout >/dev/null 2>&1; then
+      deb_out="$(timeout 15 proot-distro login debian --shared-tmp -- bash -lc '
+        printf "DEB=%s\n" "$(cat /etc/debian_version 2>/dev/null || echo unknown)"
+        printf "NODE=%s\n" "$(node -v 2>/dev/null || echo missing)"
+        printf "PI=%s\n" "$(pi --version 2>/dev/null || echo missing)"
+      ' 2>/dev/null || true)"
+    else
+      deb_out="$(proot-distro login debian --shared-tmp -- bash -lc '
+        printf "DEB=%s\n" "$(cat /etc/debian_version 2>/dev/null || echo unknown)"
+        printf "NODE=%s\n" "$(node -v 2>/dev/null || echo missing)"
+        printf "PI=%s\n" "$(pi --version 2>/dev/null || echo missing)"
+      ' 2>/dev/null || true)"
+    fi
+    if [[ -n "$deb_out" ]]; then
+      deb_ver="$(awk -F= '/^DEB=/{print $2; exit}' <<< "$deb_out")"
+      deb_node="$(awk -F= '/^NODE=/{print $2; exit}' <<< "$deb_out")"
+      deb_pi="$(awk -F= '/^PI=/{print $2; exit}' <<< "$deb_out")"
+      print_kv "Debian" "${deb_ver:-unknown}"
+      print_kv "Node.js" "${deb_node:-missing}"
+      print_kv "pi" "${deb_pi:-missing}"
+    else
+      print_kv "Debian" "installed (probe failed or timed out)"
+    fi
+  else
+    print_kv "Debian" "proot-distro command not found"
+  fi
+}
+
+main() {
+  local cmd="${1:-status}"
+  if [[ $# -gt 0 ]]; then
+    shift
+  fi
+
+  case "$cmd" in
+    status) cmd_status "$@" ;;
+    --fast) cmd_status --fast "$@" ;;
+    start) cmd_start "$@" ;;
+    stop) cmd_stop "$@" ;;
+    debian) cmd_debian "$@" ;;
+    pi) cmd_pi "$@" ;;
+    font) cmd_font "$@" ;;
+    -h|--help|help)
+      usage
+      ;;
+    *)
+      printf 'Error: unknown command: %s\n' "$cmd" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+}
+
+main "$@"

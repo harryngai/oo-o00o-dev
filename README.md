@@ -28,18 +28,22 @@ bash ~/oppo-o00o-dev/setup.sh
 ## Layout
 
 - `scripts/install.sh` — Public, secret-free Termux bootstrap script (single source of truth served by the Worker). Verifies Termux, installs `git`/`gh`, prompts `gh auth login --web`, clones this private repo, and invokes `setup.sh`.
-- `setup.sh` — Idempotent Termux setup: installs `openssh` (port `8022`), `tmux`, `proot-distro`, optional `mosh` (`--with-mosh`), helper commands (`oppo-debian`, `oppo-pi`, `oppo-start`, `oppo-stop`), and runs Debian provisioning.
+- `setup.sh` — Idempotent Termux setup: installs `openssh` (port `8022`), `tmux`, `proot-distro`, `xz-utils`, optional `mosh` (`--with-mosh`), Termux font (`JetBrainsMonoNL Nerd Font Mono v3.5.1`), the `oppo` CLI plus `oppo-*` wrappers, and runs Debian provisioning.
+- `bin/oppo` — Unified CLI for checking full status (`oppo` / `oppo status`) and managing `start`, `stop`, `debian`, `pi`, and `font`.
+- `scripts/install-font.sh` — Downloads and SHA-256-verifies `JetBrainsMonoNLNerdFontMono-Regular.ttf` (`nerd-fonts v3.5.1`) into `~/.termux/font.ttf` and runs `termux-reload-settings` to fix Oppo/ColorOS Termux's default font.
 - `scripts/debian-setup.sh` — Runs inside `proot-distro` Debian: installs base dev packages, Node.js 22 (`>= 22.19.0`, SHA-256 verified official tarball), and `@earendil-works/pi-coding-agent`.
 - `config/tmux.conf` — Minimal `tmux` defaults sourced from `~/.tmux.conf`.
 - `bootstrap/` — Cloudflare Worker serving `scripts/install.sh` when `User-Agent` starts with `curl/` or on `/install.sh`, and a minimal HTML info page for browsers.
 - `tests/test_worker.mjs` — Node tests for the bootstrap Worker routing and headers.
 
-## Helper Commands (in Termux)
+## Commands (in Termux)
 
-- `oppo-start` — Acquires `termux-wake-lock`, starts `sshd` on port `8022`, and prints the LAN SSH command.
-- `oppo-stop` — Stops `sshd` and releases the wake lock.
-- `oppo-debian` — Opens a shell inside `proot-distro` Debian with `~/projects` mounted at `/root/projects`.
-- `oppo-pi` — Acquires wake lock and creates/attaches the `pi` `tmux` session running `pi` inside Debian.
+- `oppo` / `oppo status` — Shows device/Termux info, battery (when `termux-api` is installed), tracked wake lock, storage, memory, Termux font, Wi-Fi IP, `sshd` state/port/keys/PasswordAuth, `mosh`, `tmux` sessions, repo/projects status, and Debian `node`/`pi` versions (add `--fast` to skip the Debian probe).
+- `oppo start` (`oppo-start`) — Acquires `termux-wake-lock`, starts `sshd` on port `8022`, and prints the LAN SSH command.
+- `oppo stop` (`oppo-stop`) — Stops `sshd` and releases the wake lock.
+- `oppo debian` (`oppo-debian`) — Opens a shell inside `proot-distro` Debian with `~/projects` mounted at `/root/projects`.
+- `oppo pi` (`oppo-pi`) — Acquires wake lock and creates/attaches the `pi` `tmux` session running `pi` inside Debian.
+- `oppo font [--force]` — Installs or replaces `~/.termux/font.ttf` (`JetBrainsMonoNL Nerd Font Mono v3.5.1`).
 
 ## `setup.sh` Options
 
@@ -47,6 +51,8 @@ bash ~/oppo-o00o-dev/setup.sh
 bash ~/oppo-o00o-dev/setup.sh --skip-upgrade
 bash ~/oppo-o00o-dev/setup.sh --with-mosh
 bash ~/oppo-o00o-dev/setup.sh --update-pi
+bash ~/oppo-o00o-dev/setup.sh --skip-font
+bash ~/oppo-o00o-dev/setup.sh --force-font
 ```
 
 ## Bootstrap Worker (`bootstrap/`)
