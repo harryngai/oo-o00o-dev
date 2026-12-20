@@ -105,16 +105,49 @@ check_termux() {
   fi
 }
 
+is_lan_ipv4() {
+  local ip="$1"
+  local o1="" o2="" o3="" o4=""
+  if [[ "$ip" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
+    o1="${BASH_REMATCH[1]}"
+    o2="${BASH_REMATCH[2]}"
+    o3="${BASH_REMATCH[3]}"
+    o4="${BASH_REMATCH[4]}"
+    if (( 10#$o1 <= 255 && 10#$o2 <= 255 && 10#$o3 <= 255 && 10#$o4 <= 255 )); then
+      case "$ip" in
+        0.*|127.*) return 1 ;;
+      esac
+      return 0
+    fi
+  fi
+  return 1
+}
+
 get_lan_ip() {
   local out=""
   local ip_addr=""
+
+  if command -v termux-wifi-connectioninfo >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+    if command -v timeout >/dev/null 2>&1; then
+      out="$(timeout 2 termux-wifi-connectioninfo 2>/dev/null || true)"
+    else
+      out="$(termux-wifi-connectioninfo 2>/dev/null || true)"
+    fi
+    if [[ -n "$out" ]]; then
+      ip_addr="$(jq -r '.ip // empty' <<< "$out" 2>/dev/null | tr -d '[:space:]' || true)"
+      if is_lan_ipv4 "$ip_addr"; then
+        printf '%s\n' "$ip_addr"
+        return 0
+      fi
+    fi
+  fi
 
   if command -v ip >/dev/null 2>&1; then
     out="$(ip -4 addr show wlan0 2>/dev/null || true)"
     if [[ -n "$out" ]]; then
       ip_addr="$(awk '/inet / {print $2}' <<< "$out" | head -n 1)"
       ip_addr="${ip_addr%%/*}"
-      if [[ -n "$ip_addr" ]]; then
+      if is_lan_ipv4 "$ip_addr"; then
         printf '%s\n' "$ip_addr"
         return 0
       fi
@@ -126,10 +159,35 @@ get_lan_ip() {
     if [[ -n "$out" ]]; then
       ip_addr="$(awk '/inet / {print $2}' <<< "$out" | head -n 1)"
       ip_addr="${ip_addr#addr:}"
-      if [[ -n "$ip_addr" ]]; then
+      if is_lan_ipv4 "$ip_addr"; then
         printf '%s\n' "$ip_addr"
         return 0
       fi
+    fi
+  fi
+
+  if command -v python3 >/dev/null 2>&1; then
+    ip_addr="$(python3 -c '
+import socket
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.settimeout(1)
+try:
+    s.connect(("1.1.1.1", 80))
+    print(s.getsockname()[0])
+finally:
+    s.close()
+' 2>/dev/null | tr -d '[:space:]' || true)"
+    if is_lan_ipv4 "$ip_addr"; then
+      printf '%s\n' "$ip_addr"
+      return 0
+    fi
+  fi
+
+  if command -v getprop >/dev/null 2>&1; then
+    ip_addr="$(getprop dhcp.wlan0.ipaddress 2>/dev/null | tr -d '[:space:]' || true)"
+    if is_lan_ipv4 "$ip_addr"; then
+      printf '%s\n' "$ip_addr"
+      return 0
     fi
   fi
 

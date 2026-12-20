@@ -100,16 +100,44 @@ get_user_name() {
   fi
 }
 
+is_lan_ipv4() {
+  local ip="$1"
+  if ! is_ipv4 "$ip"; then
+    return 1
+  fi
+  case "$ip" in
+    0.*|127.*) return 1 ;;
+  esac
+  return 0
+}
+
 get_lan_ip() {
   local out=""
   local ip_addr=""
 
+  # 1. termux-wifi-connectioninfo (exact Wi-Fi IP when Termux:API is installed)
+  if command -v termux-wifi-connectioninfo >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+    if command -v timeout >/dev/null 2>&1; then
+      out="$(timeout 2 termux-wifi-connectioninfo 2>/dev/null || true)"
+    else
+      out="$(termux-wifi-connectioninfo 2>/dev/null || true)"
+    fi
+    if [[ -n "$out" ]]; then
+      ip_addr="$(jq -r '.ip // empty' <<< "$out" 2>/dev/null | tr -d '[:space:]' || true)"
+      if is_lan_ipv4 "$ip_addr"; then
+        printf '%s\n' "$ip_addr"
+        return 0
+      fi
+    fi
+  fi
+
+  # 2. iproute2 / ifconfig (works on older Android and Linux)
   if command -v ip >/dev/null 2>&1; then
     out="$(ip -4 addr show wlan0 2>/dev/null || true)"
     if [[ -n "$out" ]]; then
       ip_addr="$(awk '/inet / {print $2}' <<< "$out" | head -n 1)"
       ip_addr="${ip_addr%%/*}"
-      if [[ -n "$ip_addr" ]]; then
+      if is_lan_ipv4 "$ip_addr"; then
         printf '%s\n' "$ip_addr"
         return 0
       fi
@@ -121,10 +149,37 @@ get_lan_ip() {
     if [[ -n "$out" ]]; then
       ip_addr="$(awk '/inet / {print $2}' <<< "$out" | head -n 1)"
       ip_addr="${ip_addr#addr:}"
-      if [[ -n "$ip_addr" ]]; then
+      if is_lan_ipv4 "$ip_addr"; then
         printf '%s\n' "$ip_addr"
         return 0
       fi
+    fi
+  fi
+
+  # 3. UDP socket getsockname() (no netlink, sends zero packets; works on Android 11+)
+  if command -v python3 >/dev/null 2>&1; then
+    ip_addr="$(python3 -c '
+import socket
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.settimeout(1)
+try:
+    s.connect(("1.1.1.1", 80))
+    print(s.getsockname()[0])
+finally:
+    s.close()
+' 2>/dev/null | tr -d '[:space:]' || true)"
+    if is_lan_ipv4 "$ip_addr"; then
+      printf '%s\n' "$ip_addr"
+      return 0
+    fi
+  fi
+
+  # 4. Legacy Android property fallback
+  if command -v getprop >/dev/null 2>&1; then
+    ip_addr="$(getprop dhcp.wlan0.ipaddress 2>/dev/null | tr -d '[:space:]' || true)"
+    if is_lan_ipv4 "$ip_addr"; then
+      printf '%s\n' "$ip_addr"
+      return 0
     fi
   fi
 
