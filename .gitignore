@@ -1,0 +1,16 @@
+# Local tool metadata
+.DS_Store
+__pycache__/
+*.py[cod]
+
+# Build outputs
+dist/
+
+# Local secrets and private state
+.env
+.env.local
+.private/
+.keys/
+.chat/
+.hihi/*
+!.hihi/agents/
