@@ -8,7 +8,7 @@
 main() {
   set -euo pipefail
 
-  local repo_slug="harryngai/oo-o00o-dev"
+  local repo_url="https://github.com/harryngai/oo-o00o-dev.git"
   local repo_dir="${OO_DIR:-$HOME/oo-o00o-dev}"
   local prefix="${PREFIX:-/data/data/com.termux/files/usr}"
   local use_tty=0
@@ -16,7 +16,6 @@ main() {
   local c_reset=""
   local c_bold=""
   local c_cyan=""
-  local c_green=""
   local c_yellow=""
   local c_red=""
 
@@ -24,7 +23,6 @@ main() {
     c_reset=$'\033[0m'
     c_bold=$'\033[1m'
     c_cyan=$'\033[36m'
-    c_green=$'\033[32m'
     c_yellow=$'\033[33m'
     c_red=$'\033[31m'
   fi
@@ -61,14 +59,14 @@ main() {
 
   printf '%s%s== oo-o00o-dev Termux installer ==%s\n\n' "$c_bold" "$c_cyan" "$c_reset"
 
-  printf '%s%s[1/4]%s Updating Termux packages and installing openssl, git, gh...\n' "$c_bold" "$c_cyan" "$c_reset"
+  printf '%s%s[1/3]%s Updating Termux packages and installing openssl, git...\n' "$c_bold" "$c_cyan" "$c_reset"
   DEBIAN_FRONTEND=noninteractive pkg update -y </dev/null
   # Termux is rolling-release: upgrade base libraries (e.g. openssl / libcrypto)
   # before installing new packages so binaries do not fail to link.
   DEBIAN_FRONTEND=noninteractive pkg upgrade -y \
     -o Dpkg::Options::=--force-confdef \
     -o Dpkg::Options::=--force-confold </dev/null
-  DEBIAN_FRONTEND=noninteractive pkg install -y ca-certificates openssl git gh </dev/null
+  DEBIAN_FRONTEND=noninteractive pkg install -y ca-certificates openssl git </dev/null
 
   if ! git --version >/dev/null 2>&1; then
     printf '%sError:%s git failed to run (likely a shared library mismatch).\n' "$c_red" "$c_reset" >&2
@@ -77,27 +75,7 @@ main() {
     return 1
   fi
 
-  printf '%s%s[2/4]%s Checking GitHub CLI authentication...\n' "$c_bold" "$c_cyan" "$c_reset"
-  if ! gh auth status --hostname github.com >/dev/null 2>&1; then
-    printf 'Sign in to GitHub using the one-time code shown below.\n'
-    if [[ "$use_tty" -eq 1 ]]; then
-      gh auth login --hostname github.com --git-protocol https --web </dev/tty
-    else
-      gh auth login --hostname github.com --git-protocol https --web
-    fi
-    if ! gh auth status --hostname github.com >/dev/null 2>&1; then
-      printf '%sError:%s GitHub authentication did not complete.\n' "$c_red" "$c_reset" >&2
-      return 1
-    fi
-  else
-    printf '%sGitHub CLI already authenticated.%s\n' "$c_green" "$c_reset"
-  fi
-
-  if ! gh auth setup-git --hostname github.com >/dev/null 2>&1; then
-    printf '%sWarning:%s could not configure git credential helper via gh auth setup-git.\n' "$c_yellow" "$c_reset" >&2
-  fi
-
-  printf '%s%s[3/4]%s Fetching private repository %s into %s...\n' "$c_bold" "$c_cyan" "$c_reset" "$repo_slug" "$repo_dir"
+  printf '%s%s[2/3]%s Fetching %s into %s...\n' "$c_bold" "$c_cyan" "$c_reset" "$repo_url" "$repo_dir"
   if [[ -d "$repo_dir/.git" ]]; then
     status_out="$(git -C "$repo_dir" status --porcelain)"
     if [[ -z "$status_out" ]]; then
@@ -111,7 +89,7 @@ main() {
     printf '%sError:%s %s already exists and is not a git repository.\n' "$c_red" "$c_reset" "$repo_dir" >&2
     return 1
   else
-    gh repo clone "$repo_slug" "$repo_dir"
+    git clone "$repo_url" "$repo_dir"
   fi
 
   if [[ ! -f "$repo_dir/setup.sh" ]]; then
@@ -119,7 +97,7 @@ main() {
     return 1
   fi
 
-  printf '%s%s[4/4]%s Running setup.sh...\n' "$c_bold" "$c_cyan" "$c_reset"
+  printf '%s%s[3/3]%s Running setup.sh...\n' "$c_bold" "$c_cyan" "$c_reset"
   if [[ "$use_tty" -eq 1 ]]; then
     bash "$repo_dir/setup.sh" "$@" </dev/tty
   else

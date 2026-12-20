@@ -94,8 +94,8 @@
     <pre><code>curl -fsSL https://oo.o00o.dev/install.sh -o install.sh &amp;&amp; bash install.sh</code></pre>
 
     <ul>
-      <li>This endpoint contains no secrets and does not proxy private repository contents.</li>
-      <li>The bootstrap script verifies Termux locally, installs <code>git</code> and <code>gh</code>, prompts for GitHub sign-in, clones the private repository, and runs <code>setup.sh</code>.</li>
+      <li>This endpoint contains no secrets and runs Termux checks locally on the device.</li>
+      <li>The bootstrap script verifies Termux, upgrades base packages, installs <code>git</code>, clones <code>harryngai/oo-o00o-dev</code>, and runs <code>setup.sh</code>.</li>
       <li>Requests to <code>/</code> with a <code>curl/</code> User-Agent return the script directly.</li>
     </ul>
 

@@ -483,7 +483,7 @@ cmd_status() {
   local ag_skills=""
   local ag_refs=""
   local ag_hihi=""
-  local ag_priv=""
+  local ag_local=""
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -724,7 +724,7 @@ cmd_status() {
       ag_skills="$(awk -F= '/^SKILLS=/{print $2; exit}' <<< "$deb_out")"
       ag_refs="$(awk -F= '/^REFS=/{print $2; exit}' <<< "$deb_out")"
       ag_hihi="$(awk -F= '/^HIHI_SHA=/{print $2; exit}' <<< "$deb_out")"
-      ag_priv="$(awk -F= '/^PRIV_SHA=/{print $2; exit}' <<< "$deb_out")"
+      ag_local="$(awk -F= '/^LOCAL=/{print $2; exit}' <<< "$deb_out")"
       print_kv "Debian" "${C_GREEN}${deb_ver:-unknown}${C_RESET}"
       if [[ "$deb_node" == "missing" || -z "$deb_node" ]]; then
         print_kv "Node.js" "${C_RED}missing${C_RESET}"
@@ -737,7 +737,11 @@ cmd_status() {
         print_kv "pi" "${C_GREEN}${deb_pi}${C_RESET}"
       fi
       if [[ -n "$ag_skills" ]]; then
-        print_kv "Agents" "${C_GREEN}AGENTS.md + ${ag_skills} skills + ${ag_refs:-0} refs${C_RESET} (hihi@${ag_hihi:-?}, priv@${ag_priv:-none})"
+        if [[ "$ag_local" == "1" ]]; then
+          print_kv "Agents" "${C_GREEN}AGENTS.md (+local) + ${ag_skills} skills + ${ag_refs:-0} refs${C_RESET} (hihi@${ag_hihi:-?})"
+        else
+          print_kv "Agents" "${C_GREEN}AGENTS.md + ${ag_skills} skills + ${ag_refs:-0} refs${C_RESET} (hihi@${ag_hihi:-?})"
+        fi
       else
         print_kv "Agents" "${C_YELLOW}not synced${C_RESET} (run: ${C_CYAN}oo agents${C_RESET})"
       fi

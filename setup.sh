@@ -237,7 +237,6 @@ configure_ssh() {
 
 install_tmux_config() {
   local source_line="source-file -q \"$TMUX_CONF_DEST\""
-  local tmp_tmux=""
   if [[ ! -f "$TMUX_CONF_SRC" ]]; then
     return 0
   fi
@@ -245,90 +244,8 @@ install_tmux_config() {
   cp "$TMUX_CONF_SRC" "$TMUX_CONF_DEST"
   if [[ ! -f "$HOME/.tmux.conf" ]]; then
     printf '%s\n' "$source_line" > "$HOME/.tmux.conf"
-  else
-    # ONE-OFF cleanup for pre-0.6.0 oppo -> oo migration (remove in 0.6.1).
-    if grep -Fq "oppo-o00o-dev" "$HOME/.tmux.conf"; then
-      tmp_tmux="$(mktemp "$HOME/.tmux.conf.XXXXXX")"
-      awk '
-        $0 == "# oppo-o00o-dev" { next }
-        index($0, ".config/oppo-o00o-dev/tmux.conf") > 0 { next }
-        { print }
-      ' "$HOME/.tmux.conf" > "$tmp_tmux"
-      mv -f "$tmp_tmux" "$HOME/.tmux.conf"
-    fi
-    if ! grep -Fq "$TMUX_CONF_DEST" "$HOME/.tmux.conf"; then
-      printf '\n# oo\n%s\n' "$source_line" >> "$HOME/.tmux.conf"
-    fi
-  fi
-}
-
-# ONE-OFF cleanup for pre-0.6.0 oppo -> oo migration (remove in 0.6.1).
-cleanup_legacy_oppo() {
-  local old_bin=""
-  local origin_url=""
-  local old_state="$HOME/.local/state/oppo-o00o-dev"
-  local new_state="$HOME/.local/state/oo"
-  local old_sources="$HOME/.local/share/oppo-o00o-dev/sources"
-  local new_sources="$HOME/.local/share/oo/sources"
-  local old_share="$PREFIX_DIR/share/oppo-o00o-dev"
-  local old_cfg="$HOME/.config/oppo-o00o-dev"
-  local item=""
-
-  for old_bin in oppo oppo-debian oppo-pi oppo-start oppo-stop; do
-    if [[ -f "$BIN_DIR/$old_bin" || -L "$BIN_DIR/$old_bin" ]]; then
-      rm -f -- "$BIN_DIR/$old_bin"
-      printf 'Removed legacy %s/%s.\n' "$BIN_DIR" "$old_bin"
-    fi
-  done
-
-  if command -v tmux >/dev/null 2>&1 && tmux has-session -t oppo-jobs 2>/dev/null; then
-    tmux kill-session -t oppo-jobs >/dev/null 2>&1 || true
-    printf 'Stopped legacy tmux session oppo-jobs.\n'
-  fi
-
-  # Preserve existing state (font label, wake lock, scheduled jobs) when moving to ~/.local/state/oo.
-  if [[ -d "$old_state" ]]; then
-    mkdir -p "$new_state"
-    for item in font wakelock jobs.json jobs.lock logs; do
-      if [[ -e "$old_state/$item" && ! -e "$new_state/$item" ]]; then
-        mv "$old_state/$item" "$new_state/$item"
-      elif [[ -f "$old_state/$item" ]]; then
-        rm -f -- "$old_state/$item"
-      fi
-    done
-    rmdir "$old_state" 2>/dev/null || true
-    printf 'Migrated legacy state from %s to %s.\n' "$old_state" "$new_state"
-  fi
-
-  if [[ -d "$old_sources" && ! -e "$new_sources" ]]; then
-    mkdir -p "$(dirname "$new_sources")"
-    mv "$old_sources" "$new_sources"
-    rmdir "$(dirname "$old_sources")" 2>/dev/null || true
-    printf 'Migrated legacy agent sources to %s.\n' "$new_sources"
-  elif [[ -d "$old_sources" ]]; then
-    rmdir "$old_sources" 2>/dev/null || true
-    rmdir "$(dirname "$old_sources")" 2>/dev/null || true
-  fi
-
-  if [[ -d "$old_share" ]]; then
-    rm -f -- "$old_share/VERSION"
-    rmdir "$old_share" 2>/dev/null || true
-  fi
-
-  if [[ -d "$old_cfg" ]]; then
-    rm -f -- "$old_cfg/tmux.conf"
-    rmdir "$old_cfg" 2>/dev/null || true
-  fi
-
-  # Update origin URL from renamed GitHub repo if this checkout still points to oppo-o00o-dev.
-  if [[ -d "$REPO_DIR/.git" ]]; then
-    origin_url="$(git -C "$REPO_DIR" remote get-url origin 2>/dev/null || true)"
-    case "$origin_url" in
-      *harryngai/oppo-o00o-dev|*harryngai/oppo-o00o-dev.git)
-        git -C "$REPO_DIR" remote set-url origin "https://github.com/harryngai/oo-o00o-dev.git"
-        printf 'Updated git origin URL to harryngai/oo-o00o-dev.\n'
-        ;;
-    esac
+  elif ! grep -Fq "$TMUX_CONF_DEST" "$HOME/.tmux.conf"; then
+    printf '\n# oo\n%s\n' "$source_line" >> "$HOME/.tmux.conf"
   fi
 }
 
@@ -458,7 +375,6 @@ main() {
   printf '%s%s[4/6]%s Installing tmux config and helper commands...\n' "$C_BOLD" "$C_CYAN" "$C_RESET"
   install_tmux_config
   install_helpers
-  cleanup_legacy_oppo
 
   printf '%s%s[5/6]%s Setting up proot-distro Debian, pi, and hihi agents...\n' "$C_BOLD" "$C_CYAN" "$C_RESET"
   if [[ "$SKIP_AGENTS" -eq 1 ]]; then

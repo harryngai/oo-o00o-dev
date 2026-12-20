@@ -90,24 +90,6 @@ main() {
     chmod 644 "$TMP_FILE"
     mv -f "$TMP_FILE" "$PROPS_DEST"
     TMP_FILE=""
-  elif grep -Fq "# >>> oppo-o00o-dev >>>" "$PROPS_DEST" && grep -Fq "# <<< oppo-o00o-dev <<<" "$PROPS_DEST"; then
-    TMP_FILE="$(mktemp "$TERMUX_CONF_DIR/.termux.properties.XXXXXX")"
-    awk -v begin="# >>> oppo-o00o-dev >>>" -v end="# <<< oppo-o00o-dev <<<" -v src="$PROPS_SRC" '
-      $0 == begin {
-        while ((getline line < src) > 0) print line
-        close(src)
-        in_block = 1
-        next
-      }
-      $0 == end {
-        in_block = 0
-        next
-      }
-      !in_block { print }
-    ' "$PROPS_DEST" > "$TMP_FILE"
-    chmod 644 "$TMP_FILE"
-    mv -f "$TMP_FILE" "$PROPS_DEST"
-    TMP_FILE=""
   elif grep -Eq '^[[:space:]]*extra-keys[[:space:]]*=' "$PROPS_DEST" && [[ "$FORCE" -eq 0 ]]; then
     printf 'Custom extra-keys already set in %s (use --force to replace).\n' "$PROPS_DEST"
     return 0

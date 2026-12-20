@@ -107,22 +107,6 @@ install_node_22() {
 }
 
 install_debian_color() {
-  local tmp_rc=""
-  # ONE-OFF cleanup for pre-0.6.0 oppo -> oo migration (remove in 0.6.1).
-  rm -f -- /etc/profile.d/oppo-color.sh "${PI_CODING_AGENT_DIR:-/root/.pi/agent}/.oppo-agents-synced"
-  if [[ -f "$BASHRC" ]] && grep -Fq "oppo-color.sh" "$BASHRC"; then
-    tmp_rc="$(mktemp)"
-    awk '
-      $0 == "# oppo-o00o-dev" { next }
-      index($0, "/etc/profile.d/oppo-color.sh") > 0 { skip_if = 1; next }
-      skip_if && /^[[:space:]]*\.[[:space:]]+\/etc\/profile\.d\/oppo-color\.sh/ { next }
-      skip_if && $0 == "fi" { skip_if = 0; next }
-      { print }
-    ' "$BASHRC" > "$tmp_rc"
-    cp "$tmp_rc" "$BASHRC"
-    rm -f -- "$tmp_rc"
-  fi
-
   if [[ ! -f "$COLOR_SRC" ]]; then
     printf 'Warning: %s not found; skipping colorful bash prompt setup.\n' "$COLOR_SRC" >&2
     return 0

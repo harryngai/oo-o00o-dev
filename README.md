@@ -19,9 +19,8 @@ curl -fsSL https://oo.o00o.dev/install.sh -o install.sh && bash install.sh
 Or without the bootstrap Worker:
 
 ```bash
-pkg update -y && pkg install -y ca-certificates git gh
-gh auth login --hostname github.com --git-protocol https --web
-gh repo clone harryngai/oo-o00o-dev ~/oo-o00o-dev
+pkg update -y && pkg upgrade -y && pkg install -y ca-certificates openssl git
+git clone https://github.com/harryngai/oo-o00o-dev.git ~/oo-o00o-dev
 bash ~/oo-o00o-dev/setup.sh
 ```
 
@@ -30,7 +29,7 @@ Re-running `curl -fsSL https://oo.o00o.dev | bash` on an already installed devic
 ## Layout
 
 - `VERSION` — Single source of truth for the `oo` CLI version.
-- `scripts/install.sh` — Public, secret-free Termux bootstrap script (single source of truth served by the Worker). Verifies Termux, upgrades Termux packages and `openssl`, installs `git`/`gh`, prompts `gh auth login --web`, clones or pulls this private repo, and invokes `setup.sh`.
+- `scripts/install.sh` — Public, secret-free Termux bootstrap script (single source of truth served by the Worker). Verifies Termux, upgrades Termux packages and `openssl`, installs `git`, clones or pulls `harryngai/oo-o00o-dev`, and invokes `setup.sh`.
 - `setup.sh` — Idempotent Termux setup: installs `openssh` (port `8022`), `tmux`, `proot-distro`, `xz-utils`, `python`, optional `mosh` (`--with-mosh`), Termux font (`JetBrainsMonoNL Nerd Font Mono v3.5.1`), the `oo` CLI plus `oo-*` wrappers, and runs Debian provisioning.
 - `bin/oo` — Unified colorful CLI (respects `NO_COLOR` and TTY detection) for checking full status (`oo` / `oo status`), printing the version (`oo version`), and managing `start`, `stop`, `debian`, `pi`, `font`, `keys`, `agents`, `jobs`, and `update`.
 - `scripts/oo-jobs.py` — Stdlib-only Python scheduler for recurring (5-field cron) and one-off (`--in`, `--at`, `--once`) `pi --print` jobs inside a detached `tmux` session (`oo-jobs`).
@@ -39,8 +38,8 @@ Re-running `curl -fsSL https://oo.o00o.dev | bash` on an already installed devic
 - `config/termux.properties` — Managed 2×7 Termux `extra-keys` shortcut layout tailored for `pi`, `tmux`, and shell work (with swipe-up popups, `bell-character = ignore`, and `terminal-transcript-rows = 10000`).
 - `scripts/install-font.sh` — Downloads and SHA-256-verifies `JetBrainsMonoNLNerdFontMono-Regular.ttf` (`nerd-fonts v3.5.1`) into `~/.termux/font.ttf` and runs `termux-reload-settings` to replace Android Termux's default font.
 - `scripts/install-keys.sh` — Installs or updates the managed `oo` block in `~/.termux/termux.properties` and runs `termux-reload-settings` (preserves unmanaged custom `extra-keys` unless `--force`).
-- `scripts/install-agents.sh` — Fetches authoritative `AGENTS.md`, `skills/`, and `references/` from `harryngai/hihi` (sparse `agents/` checkout) and `harryngai/hihi-sh-agents-private` on Termux using `gh auth` (without duplicating shared rules inside this repo).
-- `scripts/sync-debian-agents.sh` — Layers the fetched `AGENTS.md`, `references/`, and `skills/` plus `config/ENVIRONMENT.md` into Debian's `/root/.pi/agent/` without touching `auth.json`, `settings.json`, or `sessions/`. Excludes container-only files (`hihi`'s `ENVIRONMENT.md`, `extensions/local-providers.ts`).
+- `scripts/install-agents.sh` — Fetches public `AGENTS.md`, `skills/`, and `references/` from `harryngai/hihi` (sparse `agents/` checkout) on Termux (without duplicating shared rules inside this repo).
+- `scripts/sync-debian-agents.sh` — Syncs the fetched `AGENTS.md`, `references/`, and `skills/` plus `config/ENVIRONMENT.md` into Debian's `/root/.pi/agent/` without touching `auth.json`, `settings.json`, `sessions/`, or `AGENTS.local.md`. If `/root/.pi/agent/AGENTS.local.md` exists, it is appended to `AGENTS.md`. Excludes container-only files (`hihi`'s `ENVIRONMENT.md`, `extensions/local-providers.ts`).
 - `scripts/debian-setup.sh` — Runs inside `proot-distro` Debian: installs base dev packages, Node.js 22 (`>= 22.19.0`, SHA-256 verified official tarball), `@earendil-works/pi-coding-agent`, `config/debian-color.sh`, and synced `hihi` agents when mounted.
 - `config/tmux.conf` — Minimal `tmux` defaults sourced from `~/.tmux.conf`.
 - `bootstrap/` — Cloudflare Worker serving `scripts/install.sh` when `User-Agent` starts with `curl/` or on `/install.sh`, and a minimal HTML info page for browsers.
@@ -55,7 +54,7 @@ Re-running `curl -fsSL https://oo.o00o.dev | bash` on an already installed devic
 - `oo pi` (`oo-pi`) — Acquires wake lock and creates/attaches the `pi` `tmux` session running `pi` inside Debian.
 - `oo font [--force]` — Installs or replaces `~/.termux/font.ttf` (`JetBrainsMonoNL Nerd Font Mono v3.5.1`).
 - `oo keys [--force]` — Installs or updates the `pi`/`tmux` Termux `extra-keys` layout in `~/.termux/termux.properties`.
-- `oo agents [--skip-pull]` — Fetches `harryngai/hihi` (`agents/`) and `harryngai/hihi-sh-agents-private`, then syncs `AGENTS.md`, `skills/`, and `references/` into Debian's `/root/.pi/agent/`.
+- `oo agents [--skip-pull]` — Fetches public `harryngai/hihi` (`agents/`) and syncs `AGENTS.md`, `skills/`, and `references/` into Debian's `/root/.pi/agent/` (appends optional `/root/.pi/agent/AGENTS.local.md` if present, so personal preferences survive updates without a separate repo).
 - `oo jobs [add|list|run|logs|enable|disable|rm|start|stop]` — Schedules recurring (5-field cron) and one-off (`--in`, `--at`, `--once`) `pi --print` jobs (`oo jobs --help` includes cron examples and safety notes).
 - `oo update [--full] [--update-pi] [--force-keys] [--skip-agents]` — Pulls the latest `main` and runs a fast sync (skips repeated `pkg`/apt/font/Node/`pi` downloads and interactive SSH prompts; use `--full` for full setup or `--update-pi` to upgrade `pi`).
 - `oo version` (`-v`, `--version`) — Prints the installed `oo` version from `VERSION`.
@@ -86,7 +85,7 @@ bash ~/oo-o00o-dev/setup.sh --skip-agents
 
 ## Bootstrap Worker (`bootstrap/`)
 
-The Worker does **not** proxy this private repository and contains no secrets. It only serves `scripts/install.sh` to `curl` clients and `/install.sh`.
+The Worker contains no secrets. It only serves `scripts/install.sh` to `curl` clients and `/install.sh`, and a minimal HTML info page to browsers.
 
 ```bash
 node --test tests/test_worker.mjs
