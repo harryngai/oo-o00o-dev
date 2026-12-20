@@ -1,0 +1,158 @@
+#!/usr/bin/env bash
+# Runs inside proot-distro Debian to install Node.js >= 22.19.0,
+# core dev tools, and @earendil-works/pi-coding-agent.
+
+set -euo pipefail
+
+MIN_NODE_MAJOR=22
+MIN_NODE_MINOR=19
+PI_PACKAGE="@earendil-works/pi-coding-agent"
+TMP_DIR=""
+
+cleanup() {
+  if [[ -n "$TMP_DIR" && -d "$TMP_DIR" ]]; then
+    rm -rf -- "$TMP_DIR"
+  fi
+}
+trap cleanup EXIT
+
+node_version_ok() {
+  local raw=""
+  local major=""
+  local minor=""
+
+  if ! command -v node >/dev/null 2>&1; then
+    return 1
+  fi
+  raw="$(node -v 2>/dev/null || true)"
+  raw="${raw#v}"
+  if [[ ! "$raw" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
+    return 1
+  fi
+  major="${BASH_REMATCH[1]}"
+  minor="${BASH_REMATCH[2]}"
+  if (( major > MIN_NODE_MAJOR )); then
+    return 0
+  fi
+  if (( major == MIN_NODE_MAJOR && minor >= MIN_NODE_MINOR )); then
+    return 0
+  fi
+  return 1
+}
+
+install_node_22() {
+  local arch=""
+  local node_arch=""
+  local tmp_dir=""
+  local shasums_url="https://nodejs.org/dist/latest-v22.x/SHASUMS256.txt"
+  local checksum_line=""
+  local tarball=""
+  local tarball_url=""
+
+  arch="$(uname -m)"
+  case "$arch" in
+    aarch64|arm64) node_arch="arm64" ;;
+    x86_64|amd64) node_arch="x64" ;;
+    *)
+      printf 'Error: unsupported architecture for Node.js 22 binary install: %s\n' "$arch" >&2
+      return 1
+      ;;
+  esac
+
+  TMP_DIR="$(mktemp -d)"
+  tmp_dir="$TMP_DIR"
+
+  printf 'Downloading Node.js 22 checksums...\n'
+  curl -fsSL "$shasums_url" -o "$tmp_dir/SHASUMS256.txt"
+
+  # Parse from saved file to avoid SIGPIPE with grep -q under pipefail.
+  checksum_line="$(awk -v suffix="-linux-${node_arch}.tar.xz" '
+    $2 ~ /^node-v22\.[0-9]+\.[0-9]+/ && index($2, suffix) > 0 && length($2) == (index($2, suffix) + length(suffix) - 1) {
+      print; exit
+    }
+  ' "$tmp_dir/SHASUMS256.txt")"
+
+  if [[ -z "$checksum_line" ]]; then
+    printf 'Error: could not find linux-%s Node.js 22 tarball in SHASUMS256.txt.\n' "$node_arch" >&2
+    return 1
+  fi
+
+  tarball="$(awk '{print $2}' <<< "$checksum_line")"
+  if [[ -z "$tarball" || "$tarball" == */* ]]; then
+    printf 'Error: unexpected tarball filename: %s\n' "$tarball" >&2
+    return 1
+  fi
+
+  tarball_url="https://nodejs.org/dist/latest-v22.x/${tarball}"
+  printf 'Downloading %s...\n' "$tarball"
+  curl -fsSL "$tarball_url" -o "$tmp_dir/$tarball"
+
+  printf '%s\n' "$checksum_line" > "$tmp_dir/checksum.txt"
+  (
+    cd "$tmp_dir"
+    sha256sum -c checksum.txt
+  )
+
+  printf 'Installing %s into /usr/local...\n' "$tarball"
+  tar -xJf "$tmp_dir/$tarball" -C /usr/local --strip-components=1 --no-same-owner
+
+  if ! node_version_ok; then
+    printf 'Error: installed Node.js still does not meet >= %d.%d.0.\n' "$MIN_NODE_MAJOR" "$MIN_NODE_MINOR" >&2
+    return 1
+  fi
+}
+
+main() {
+  local current_node=""
+  local pi_ver=""
+
+  if [[ ! -f /etc/debian_version ]]; then
+    printf 'Error: debian-setup.sh must run inside Debian (proot-distro login debian).\n' >&2
+    exit 1
+  fi
+
+  printf '[Debian 1/3] Installing base packages...\n'
+  DEBIAN_FRONTEND=noninteractive apt-get update -y
+  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    git \
+    ripgrep \
+    jq \
+    build-essential \
+    python3 \
+    python3-venv \
+    python3-pip \
+    xz-utils \
+    tmux \
+    openssh-client
+
+  printf '[Debian 2/3] Ensuring Node.js >= %d.%d.0...\n' "$MIN_NODE_MAJOR" "$MIN_NODE_MINOR"
+  if node_version_ok; then
+    current_node="$(node -v)"
+    printf 'Node.js %s already satisfies requirement.\n' "$current_node"
+  else
+    install_node_22
+    current_node="$(node -v)"
+    printf 'Installed Node.js %s.\n' "$current_node"
+  fi
+
+  printf '[Debian 3/3] Installing %s...\n' "$PI_PACKAGE"
+  if ! command -v pi >/dev/null 2>&1 || [[ "${UPDATE_PI:-0}" == "1" ]]; then
+    npm install -g "$PI_PACKAGE"
+  else
+    printf 'pi is already installed (set UPDATE_PI=1 to upgrade).\n'
+  fi
+
+  mkdir -p /root/projects
+
+  if command -v pi >/dev/null 2>&1; then
+    pi_ver="$(pi --version 2>/dev/null || echo 'unknown')"
+    printf 'Debian setup complete. node=%s, pi=%s\n' "$current_node" "$pi_ver"
+  else
+    printf 'Error: pi command not found after npm install.\n' >&2
+    exit 1
+  fi
+}
+
+main "$@"

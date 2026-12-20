@@ -1,0 +1,369 @@
+#!/usr/bin/env bash
+# Main Termux setup script for oppo-o00o-dev.
+# Configures OpenSSH (LAN port 8022), tmux, proot-distro Debian,
+# helper commands, and @earendil-works/pi-coding-agent inside Debian.
+
+set -euo pipefail
+
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PREFIX_DIR="${PREFIX:-/data/data/com.termux/files/usr}"
+BIN_DIR="$PREFIX_DIR/bin"
+SSH_DIR="$HOME/.ssh"
+SSH_CONFIG="$PREFIX_DIR/etc/ssh/sshd_config"
+AUTHORIZED_KEYS="$SSH_DIR/authorized_keys"
+PROJECTS_DIR="$HOME/projects"
+TMUX_CONF_SRC="$REPO_DIR/config/tmux.conf"
+TMUX_CONF_DEST="$HOME/.config/oppo-o00o-dev/tmux.conf"
+DEBIAN_ROOTFS="$PREFIX_DIR/var/lib/proot-distro/installed-rootfs/debian"
+
+SKIP_UPGRADE=0
+WITH_MOSH=0
+UPDATE_PI=0
+
+usage() {
+  cat <<'EOF'
+Usage: bash setup.sh [options]
+
+Options:
+  --skip-upgrade   Skip "pkg upgrade -y"
+  --with-mosh      Also install mosh in Termux
+  --update-pi      Upgrade @earendil-works/pi-coding-agent even if already installed
+  -h, --help       Show this help message
+EOF
+}
+
+parse_args() {
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --skip-upgrade) SKIP_UPGRADE=1 ;;
+      --with-mosh) WITH_MOSH=1 ;;
+      --update-pi) UPDATE_PI=1 ;;
+      -h|--help)
+        usage
+        exit 0
+        ;;
+      *)
+        printf 'Error: unknown option: %s\n' "$1" >&2
+        usage >&2
+        exit 2
+        ;;
+    esac
+    shift
+  done
+}
+
+check_termux() {
+  if [[ -z "${TERMUX_VERSION:-}" && "${PREFIX:-}" != "/data/data/com.termux/files/usr" ]]; then
+    printf 'Error: setup.sh must run inside Android Termux.\n' >&2
+    exit 1
+  fi
+  if ! command -v pkg >/dev/null 2>&1; then
+    printf 'Error: Termux pkg command not found.\n' >&2
+    exit 1
+  fi
+}
+
+get_lan_ip() {
+  local out=""
+  local ip_addr=""
+
+  if command -v ip >/dev/null 2>&1; then
+    out="$(ip -4 addr show wlan0 2>/dev/null || true)"
+    if [[ -n "$out" ]]; then
+      ip_addr="$(awk '/inet / {print $2}' <<< "$out" | head -n 1)"
+      ip_addr="${ip_addr%%/*}"
+      if [[ -n "$ip_addr" ]]; then
+        printf '%s\n' "$ip_addr"
+        return 0
+      fi
+    fi
+  fi
+
+  if command -v ifconfig >/dev/null 2>&1; then
+    out="$(ifconfig wlan0 2>/dev/null || true)"
+    if [[ -n "$out" ]]; then
+      ip_addr="$(awk '/inet / {print $2}' <<< "$out" | head -n 1)"
+      ip_addr="${ip_addr#addr:}"
+      if [[ -n "$ip_addr" ]]; then
+        printf '%s\n' "$ip_addr"
+        return 0
+      fi
+    fi
+  fi
+
+  return 1
+}
+
+has_authorized_key() {
+  local line=""
+  if [[ ! -s "$AUTHORIZED_KEYS" ]]; then
+    return 1
+  fi
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    case "$line" in
+      ssh-ed25519\ *|ssh-rsa\ *|ecdsa-sha2-nistp*\ *|sk-ssh-ed25519@*\ *|sk-ecdsa-sha2-nistp256@*\ *)
+        return 0
+        ;;
+    esac
+  done < "$AUTHORIZED_KEYS"
+  return 1
+}
+
+validate_ssh_pubkey() {
+  local key="$1"
+  if [[ -z "$key" ]]; then
+    return 1
+  fi
+  if [[ "$key" == *$'\n'* || "$key" == *$'\r'* ]]; then
+    return 1
+  fi
+  case "$key" in
+    ssh-ed25519\ *|ssh-rsa\ *|ecdsa-sha2-nistp*\ *|sk-ssh-ed25519@*\ *|sk-ecdsa-sha2-nistp256@*\ *)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+configure_ssh() {
+  local reply=""
+  local pubkey=""
+  local backup=""
+  local tmp_cfg=""
+  local cfg_has_pw_off=0
+
+  mkdir -p "$SSH_DIR"
+  chmod 700 "$SSH_DIR"
+  touch "$AUTHORIZED_KEYS"
+  chmod 600 "$AUTHORIZED_KEYS"
+
+  if [[ ! -f "$PREFIX_DIR/etc/ssh/ssh_host_ed25519_key" ]]; then
+    ssh-keygen -A
+  fi
+
+  if ! has_authorized_key && [[ -t 0 ]]; then
+    printf '\nNo SSH public key found in %s.\n' "$AUTHORIZED_KEYS"
+    printf 'Paste an SSH public key now (single line, or press Enter to skip): '
+    read -r pubkey || pubkey=""
+    pubkey="${pubkey%$'\r'}"
+    if [[ -n "$pubkey" ]]; then
+      if validate_ssh_pubkey "$pubkey"; then
+        printf '%s\n' "$pubkey" >> "$AUTHORIZED_KEYS"
+        printf 'Added public key to %s.\n' "$AUTHORIZED_KEYS"
+      else
+        printf 'Warning: input did not look like a valid SSH public key; skipped.\n' >&2
+      fi
+    fi
+  fi
+
+  # Offer disabling password auth only when at least one public key is present.
+  if has_authorized_key && [[ -f "$SSH_CONFIG" ]]; then
+    if grep -Eq '^[[:space:]]*PasswordAuthentication[[:space:]]+no([[:space:]]|$)' "$SSH_CONFIG"; then
+      cfg_has_pw_off=1
+    fi
+    if [[ "$cfg_has_pw_off" -eq 0 && -t 0 ]]; then
+      printf 'Disable SSH password authentication and allow keys only? [y/N]: '
+      read -r reply || reply=""
+      reply="${reply%$'\r'}"
+      if [[ "$reply" =~ ^[Yy] ]]; then
+        backup="${SSH_CONFIG}.bak.$(date +%Y%m%d%H%M%S)"
+        cp "$SSH_CONFIG" "$backup"
+        tmp_cfg="$(mktemp)"
+        awk '
+          /^[[:space:]]*#?[[:space:]]*PasswordAuthentication[[:space:]]+/ { next }
+          { print }
+          END {
+            print ""
+            print "# Managed by oppo-o00o-dev"
+            print "PasswordAuthentication no"
+          }
+        ' "$SSH_CONFIG" > "$tmp_cfg"
+        cp "$tmp_cfg" "$SSH_CONFIG"
+        rm -f "$tmp_cfg"
+        if ! sshd -t -f "$SSH_CONFIG"; then
+          printf 'Error: sshd config check failed; restoring backup %s.\n' "$backup" >&2
+          cp "$backup" "$SSH_CONFIG"
+          return 1
+        fi
+        printf 'Password authentication disabled (backup saved to %s).\n' "$backup"
+      fi
+    fi
+  fi
+}
+
+install_tmux_config() {
+  local source_line="source-file -q \"$TMUX_CONF_DEST\""
+  if [[ ! -f "$TMUX_CONF_SRC" ]]; then
+    return 0
+  fi
+  mkdir -p "$(dirname "$TMUX_CONF_DEST")"
+  cp "$TMUX_CONF_SRC" "$TMUX_CONF_DEST"
+  if [[ ! -f "$HOME/.tmux.conf" ]]; then
+    printf '%s\n' "$source_line" > "$HOME/.tmux.conf"
+  elif ! grep -Fq "$TMUX_CONF_DEST" "$HOME/.tmux.conf"; then
+    printf '\n# oppo-o00o-dev\n%s\n' "$source_line" >> "$HOME/.tmux.conf"
+  fi
+}
+
+install_helpers() {
+  mkdir -p "$BIN_DIR" "$PROJECTS_DIR"
+
+  cat > "$BIN_DIR/oppo-debian" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p "$HOME/projects"
+exec proot-distro login debian --shared-tmp --bind "$HOME/projects:/root/projects" --work-dir /root/projects "$@"
+EOF
+  chmod 755 "$BIN_DIR/oppo-debian"
+
+  cat > "$BIN_DIR/oppo-pi" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+prefix="${PREFIX:-/data/data/com.termux/files/usr}"
+if command -v termux-wake-lock >/dev/null 2>&1; then
+  termux-wake-lock || true
+fi
+if tmux has-session -t pi 2>/dev/null; then
+  exec tmux attach-session -t pi
+fi
+exec tmux new-session -s pi -n pi "$prefix/bin/oppo-debian -- bash -lc 'pi; exec bash -l'"
+EOF
+  chmod 755 "$BIN_DIR/oppo-pi"
+
+  cat > "$BIN_DIR/oppo-start" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+prefix="${PREFIX:-/data/data/com.termux/files/usr}"
+user_name="$(whoami)"
+lan_ip="<phone-wifi-ip>"
+out=""
+parsed=""
+
+if command -v termux-wake-lock >/dev/null 2>&1; then
+  termux-wake-lock || true
+fi
+if [[ ! -f "$prefix/etc/ssh/ssh_host_ed25519_key" ]]; then
+  ssh-keygen -A
+fi
+if ! pgrep -x sshd >/dev/null 2>&1; then
+  sshd
+fi
+
+if command -v ip >/dev/null 2>&1; then
+  out="$(ip -4 addr show wlan0 2>/dev/null || true)"
+  parsed="$(awk '/inet / {print $2}' <<< "$out" | head -n 1)"
+  parsed="${parsed%%/*}"
+fi
+if [[ -z "$parsed" ]] && command -v ifconfig >/dev/null 2>&1; then
+  out="$(ifconfig wlan0 2>/dev/null || true)"
+  parsed="$(awk '/inet / {print $2}' <<< "$out" | head -n 1)"
+  parsed="${parsed#addr:}"
+fi
+if [[ -n "$parsed" ]]; then
+  lan_ip="$parsed"
+fi
+
+printf 'sshd running on port 8022.\n'
+printf 'Connect from LAN: ssh -p 8022 %s@%s\n' "$user_name" "$lan_ip"
+printf 'Start/attach pi:  oppo-pi\n'
+EOF
+  chmod 755 "$BIN_DIR/oppo-start"
+
+  cat > "$BIN_DIR/oppo-stop" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+pkill -x sshd >/dev/null 2>&1 || true
+if command -v termux-wake-unlock >/dev/null 2>&1; then
+  termux-wake-unlock || true
+fi
+printf 'sshd stopped and wake lock released.\n'
+EOF
+  chmod 755 "$BIN_DIR/oppo-stop"
+}
+
+main() {
+  local packages=()
+  local user_name=""
+  local lan_ip=""
+
+  parse_args "$@"
+  check_termux
+
+  printf '[1/5] Installing Termux packages...\n'
+  DEBIAN_FRONTEND=noninteractive pkg update -y
+  if [[ "$SKIP_UPGRADE" -eq 0 ]]; then
+    DEBIAN_FRONTEND=noninteractive pkg upgrade -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold
+  fi
+
+  packages=(ca-certificates curl git gh jq openssh proot-distro tmux)
+  if [[ "$WITH_MOSH" -eq 1 ]]; then
+    packages+=(mosh)
+  fi
+  DEBIAN_FRONTEND=noninteractive pkg install -y "${packages[@]}"
+
+  printf '[2/5] Configuring OpenSSH (port 8022)...\n'
+  configure_ssh
+
+  printf '[3/5] Installing tmux config and helper commands...\n'
+  install_tmux_config
+  install_helpers
+
+  printf '[4/5] Setting up proot-distro Debian and pi...\n'
+  if [[ ! -d "$DEBIAN_ROOTFS" ]]; then
+    proot-distro install debian
+  else
+    printf 'Debian rootfs already installed.\n'
+  fi
+
+  proot-distro login debian \
+    --shared-tmp \
+    --bind "$REPO_DIR:/mnt/oppo-o00o-dev" \
+    --bind "$PROJECTS_DIR:/root/projects" \
+    -- env UPDATE_PI="$UPDATE_PI" bash /mnt/oppo-o00o-dev/scripts/debian-setup.sh
+
+  printf '[5/5] Starting sshd and wake lock...\n'
+  "$BIN_DIR/oppo-start"
+
+  user_name="$(whoami)"
+  lan_ip="$(get_lan_ip || true)"
+  if [[ -z "$lan_ip" ]]; then
+    lan_ip="<phone-wifi-ip>"
+  fi
+
+  cat <<EOF
+
+=== Setup complete ===
+SSH (LAN):       ssh -p 8022 ${user_name}@${lan_ip}
+Enter Debian:    oppo-debian
+Start/attach pi: oppo-pi
+Start services:  oppo-start
+Stop services:   oppo-stop
+Projects folder: ${PROJECTS_DIR} (mounted at /root/projects in Debian)
+EOF
+
+  if ! has_authorized_key; then
+    cat <<EOF
+
+Next step for SSH login:
+  1. Run "passwd" in Termux to set a password for initial login.
+  2. From your Mac on the same Wi-Fi, run:
+     ssh-copy-id -p 8022 ${user_name}@${lan_ip}
+  3. Re-run "bash ${REPO_DIR}/setup.sh --skip-upgrade" to disable password login.
+EOF
+  fi
+
+  cat <<'EOF'
+
+Oppo / ColorOS keep-alive checklist:
+  1. Settings -> Apps -> Termux -> Battery usage: allow background activity (unrestricted).
+  2. Lock Termux in the Android Recents switcher so ColorOS does not kill it.
+  3. Keep the phone plugged in for long sessions; on Android 12+, disable child process
+     restrictions in Developer Options if the Phantom Process Killer terminates proot/pi.
+  4. Configure your pi model/provider credentials inside Debian (run "oppo-debian", then "pi").
+EOF
+}
+
+main "$@"
