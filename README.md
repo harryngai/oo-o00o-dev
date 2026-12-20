@@ -65,7 +65,7 @@ Swipe up on a button for the popup action:
 | Row | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Row 1 | `ESC` (`^C`) | `/` (`\|`) | `-` (`_`) | `~` (`$`) | `HOME` (`PGUP`) | `UP` (`PGUP`) | `END` (`PGDN`) |
-| Row 2 | `TAB` (`S-TAB`) | `PASTE` (`ENTER`) | `CTRL` (`^B`) | `ALT` (`^D`) | `LEFT` (`◀W`) | `DOWN` (`PGDN`) | `RIGHT` (`W▶`) |
+| Row 2 | `S-TAB` (`ENTER`) | `TAB` (`PASTE`) | `CTRL` (`^B`) | `ALT` (`^D`) | `LEFT` (`◀W`) | `DOWN` (`PGDN`) | `RIGHT` (`W▶`) |
 
 ## `setup.sh` Options
 
