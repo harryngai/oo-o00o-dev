@@ -44,9 +44,21 @@ main() {
     return 1
   fi
 
-  printf '[1/4] Updating Termux package index and installing git, gh...\n'
-  DEBIAN_FRONTEND=noninteractive pkg update -y
-  DEBIAN_FRONTEND=noninteractive pkg install -y ca-certificates git gh
+  printf '[1/4] Updating Termux packages and installing openssl, git, gh...\n'
+  DEBIAN_FRONTEND=noninteractive pkg update -y </dev/null
+  # Termux is rolling-release: upgrade base libraries (e.g. openssl / libcrypto)
+  # before installing new packages so binaries do not fail to link.
+  DEBIAN_FRONTEND=noninteractive pkg upgrade -y \
+    -o Dpkg::Options::=--force-confdef \
+    -o Dpkg::Options::=--force-confold </dev/null
+  DEBIAN_FRONTEND=noninteractive pkg install -y ca-certificates openssl git gh </dev/null
+
+  if ! git --version >/dev/null 2>&1; then
+    printf 'Error: git failed to run (likely a shared library mismatch).\n' >&2
+    git --version >&2 || true
+    printf 'Try: pkg update -y && pkg upgrade -y && pkg reinstall -y openssl git\n' >&2
+    return 1
+  fi
 
   printf '[2/4] Checking GitHub CLI authentication...\n'
   if ! gh auth status --hostname github.com >/dev/null 2>&1; then

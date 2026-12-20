@@ -250,7 +250,7 @@ main() {
     DEBIAN_FRONTEND=noninteractive pkg upgrade -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold
   fi
 
-  packages=(ca-certificates curl git gh jq openssh proot-distro tmux xz-utils)
+  packages=(ca-certificates openssl curl git gh jq openssh proot-distro tmux xz-utils)
   if [[ "$WITH_MOSH" -eq 1 ]]; then
     packages+=(mosh)
   fi
