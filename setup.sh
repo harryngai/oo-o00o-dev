@@ -274,7 +274,7 @@ is_debian_installed() {
 
 has_termux_base_cmds() {
   local cmd=""
-  for cmd in curl git gh jq sshd proot-distro tmux xz openssl; do
+  for cmd in curl git gh jq sshd proot-distro tmux xz openssl python3; do
     if ! command -v "$cmd" >/dev/null 2>&1; then
       return 1
     fi
@@ -336,7 +336,7 @@ main() {
       DEBIAN_FRONTEND=noninteractive pkg upgrade -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold
     fi
 
-    packages=(ca-certificates openssl curl git gh jq openssh proot-distro tmux xz-utils)
+    packages=(ca-certificates openssl curl git gh jq openssh proot-distro tmux xz-utils python)
     if [[ "$WITH_MOSH" -eq 1 ]]; then
       packages+=(mosh)
     fi
@@ -426,6 +426,7 @@ Stop services:   ${C_CYAN}oppo stop${C_RESET}         (alias: oppo-stop)
 Termux font:     ${C_CYAN}oppo font${C_RESET}         (add --force to replace)
 Extra keys:      ${C_CYAN}oppo keys${C_RESET}         (add --force to replace)
 Agents sync:     ${C_CYAN}oppo agents${C_RESET}       (AGENTS.md, skills, references)
+Scheduled jobs:  ${C_CYAN}oppo jobs --help${C_RESET}  (cron & --in/--at one-off)
 Fast update:     ${C_CYAN}oppo update${C_RESET}       (add --full or --update-pi)
 Projects folder: ${PROJECTS_DIR} (mounted at /root/projects in Debian)
 EOF

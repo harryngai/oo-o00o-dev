@@ -73,6 +73,7 @@ ${C_BOLD}Commands:${C_RESET}
   ${C_CYAN}font${C_RESET} [--force]   Install or reinstall the Termux font (JetBrainsMonoNL Nerd Font Mono)
   ${C_CYAN}keys${C_RESET} [--force]   Install or update pi/tmux Termux shortcut keys (extra-keys)
   ${C_CYAN}agents${C_RESET} [opts]    Sync hihi AGENTS.md, skills, and references into Pi (--skip-pull)
+  ${C_CYAN}jobs${C_RESET} [cmd]       Manage scheduled pi jobs (cron & --in/--at one-off)
   ${C_CYAN}update${C_RESET} [opts]    Pull latest repo and sync configs fast (--full, --update-pi)
   ${C_CYAN}version${C_RESET}          Show oppo version (-v, --version)
   ${C_CYAN}help${C_RESET}             Show this help message (-h, --help)
@@ -244,6 +245,8 @@ cmd_start() {
   local user_name=""
   local lan_ip=""
   local ssh_port=""
+  local jobs_summary=""
+  local jobs_enabled="0"
 
   if command -v termux-wake-lock >/dev/null 2>&1; then
     if termux-wake-lock 2>/dev/null; then
@@ -257,6 +260,15 @@ cmd_start() {
     sshd
   fi
 
+  # Auto-start the lightweight jobs scheduler only if at least one job is enabled.
+  if command -v python3 >/dev/null 2>&1 && [[ -f "$REPO_DIR/scripts/oppo-jobs.py" ]]; then
+    jobs_summary="$(python3 "$REPO_DIR/scripts/oppo-jobs.py" summary 2>/dev/null || true)"
+    jobs_enabled="$(awk -F= '/^ENABLED=/{print $2; exit}' <<< "$jobs_summary")"
+    if [[ "$jobs_enabled" =~ ^[0-9]+$ ]] && (( jobs_enabled > 0 )); then
+      python3 "$REPO_DIR/scripts/oppo-jobs.py" start >/dev/null 2>&1 || true
+    fi
+  fi
+
   user_name="$(get_user_name)"
   ssh_port="$(get_ssh_port)"
   lan_ip="$(get_lan_ip || true)"
@@ -265,17 +277,23 @@ cmd_start() {
   fi
 
   printf '%ssshd running%s on port %s%s%s.\n' "$C_GREEN" "$C_RESET" "$C_BOLD" "$ssh_port" "$C_RESET"
+  if [[ "$jobs_enabled" =~ ^[0-9]+$ ]] && (( jobs_enabled > 0 )); then
+    printf 'Jobs scheduler:   %srunning%s (%s enabled)\n' "$C_GREEN" "$C_RESET" "$jobs_enabled"
+  fi
   printf 'Connect from LAN: %sssh -p %s %s@%s%s\n' "$C_CYAN" "$ssh_port" "$user_name" "$lan_ip" "$C_RESET"
   printf 'Start/attach pi:  %soppo pi%s\n' "$C_CYAN" "$C_RESET"
 }
 
 cmd_stop() {
   pkill -x sshd >/dev/null 2>&1 || true
+  if command -v python3 >/dev/null 2>&1 && [[ -f "$REPO_DIR/scripts/oppo-jobs.py" ]]; then
+    python3 "$REPO_DIR/scripts/oppo-jobs.py" stop >/dev/null 2>&1 || true
+  fi
   if command -v termux-wake-unlock >/dev/null 2>&1; then
     termux-wake-unlock 2>/dev/null || true
   fi
   record_wakelock "off"
-  printf '%ssshd stopped%s and wake lock released.\n' "$C_YELLOW" "$C_RESET"
+  printf '%ssshd and jobs scheduler stopped%s, wake lock released.\n' "$C_YELLOW" "$C_RESET"
 }
 
 cmd_debian() {
@@ -320,6 +338,19 @@ cmd_agents() {
     exit 1
   fi
   exec bash "$script" "$@"
+}
+
+cmd_jobs() {
+  local script="$REPO_DIR/scripts/oppo-jobs.py"
+  if [[ ! -f "$script" ]]; then
+    printf '%sError:%s %s not found.\n' "$C_RED" "$C_RESET" "$script" >&2
+    exit 1
+  fi
+  if ! command -v python3 >/dev/null 2>&1; then
+    printf '%sError:%s python3 not found in Termux. Run: pkg install -y python\n' "$C_RED" "$C_RESET" >&2
+    exit 1
+  fi
+  exec python3 "$script" "$@"
 }
 
 cmd_update() {
@@ -608,6 +639,32 @@ cmd_status() {
   print_kv "pi session" "$pi_session"
 
   printf '\n'
+  print_section "Jobs"
+  if command -v python3 >/dev/null 2>&1 && [[ -f "$REPO_DIR/scripts/oppo-jobs.py" ]]; then
+    local jobs_sum=""
+    local j_runner=""
+    local j_total="0"
+    local j_enabled="0"
+    local j_next="none"
+    local j_last="none"
+    jobs_sum="$(python3 "$REPO_DIR/scripts/oppo-jobs.py" summary 2>/dev/null || true)"
+    j_runner="$(awk -F= '/^RUNNER=/{print $2; exit}' <<< "$jobs_sum")"
+    j_total="$(awk -F= '/^TOTAL=/{print $2; exit}' <<< "$jobs_sum")"
+    j_enabled="$(awk -F= '/^ENABLED=/{print $2; exit}' <<< "$jobs_sum")"
+    j_next="$(awk -F= '/^NEXT=/{print substr($0,6); exit}' <<< "$jobs_sum")"
+    j_last="$(awk -F= '/^LAST=/{print substr($0,6); exit}' <<< "$jobs_sum")"
+    if [[ "$j_runner" == "running" ]]; then
+      print_kv "Runner" "${C_GREEN}running${C_RESET} (${j_enabled:-0} enabled / ${j_total:-0} total)"
+    else
+      print_kv "Runner" "${C_DIM}stopped${C_RESET} (${j_enabled:-0} enabled / ${j_total:-0} total)"
+    fi
+    print_kv "Next run" "${j_next:-none}"
+    print_kv "Last run" "${j_last:-none}"
+  else
+    print_kv "Runner" "${C_YELLOW}unavailable${C_RESET} (python3 missing)"
+  fi
+
+  printf '\n'
   print_section "Repo & Projects"
   if [[ -d "$REPO_DIR/.git" ]]; then
     repo_branch="$(git -C "$REPO_DIR" branch --show-current 2>/dev/null || printf 'detached')"
@@ -702,6 +759,7 @@ main() {
     font) cmd_font "$@" ;;
     keys) cmd_keys "$@" ;;
     agents) cmd_agents "$@" ;;
+    jobs) cmd_jobs "$@" ;;
     update) cmd_update "$@" ;;
     version|-v|--version) cmd_version ;;
     -h|--help|help)

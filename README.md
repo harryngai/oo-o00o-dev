@@ -31,8 +31,9 @@ Re-running `curl -fsSL https://oppo.o00o.dev | bash` on an already installed dev
 
 - `VERSION` — Single source of truth for the `oppo` CLI version.
 - `scripts/install.sh` — Public, secret-free Termux bootstrap script (single source of truth served by the Worker). Verifies Termux, upgrades Termux packages and `openssl`, installs `git`/`gh`, prompts `gh auth login --web`, clones or pulls this private repo, and invokes `setup.sh`.
-- `setup.sh` — Idempotent Termux setup: installs `openssh` (port `8022`), `tmux`, `proot-distro`, `xz-utils`, optional `mosh` (`--with-mosh`), Termux font (`JetBrainsMonoNL Nerd Font Mono v3.5.1`), the `oppo` CLI plus `oppo-*` wrappers, and runs Debian provisioning.
-- `bin/oppo` — Unified colorful CLI (respects `NO_COLOR` and TTY detection) for checking full status (`oppo` / `oppo status`), printing the version (`oppo version`), and managing `start`, `stop`, `debian`, `pi`, and `font`.
+- `setup.sh` — Idempotent Termux setup: installs `openssh` (port `8022`), `tmux`, `proot-distro`, `xz-utils`, `python`, optional `mosh` (`--with-mosh`), Termux font (`JetBrainsMonoNL Nerd Font Mono v3.5.1`), the `oppo` CLI plus `oppo-*` wrappers, and runs Debian provisioning.
+- `bin/oppo` — Unified colorful CLI (respects `NO_COLOR` and TTY detection) for checking full status (`oppo` / `oppo status`), printing the version (`oppo version`), and managing `start`, `stop`, `debian`, `pi`, `font`, `keys`, `agents`, `jobs`, and `update`.
+- `scripts/oppo-jobs.py` — Stdlib-only Python scheduler for recurring (5-field cron) and one-off (`--in`, `--at`, `--once`) `pi --print` jobs inside a detached `tmux` session (`oppo-jobs`).
 - `config/debian-color.sh` — Colorful interactive bash prompt (with git branch and exit-code indicator) and `--color=auto` aliases for `proot-distro` Debian.
 - `config/ENVIRONMENT.md` — Device-agnostic runtime notes for Android Termux + `proot-distro` Debian, synced into `/root/.pi/agent/ENVIRONMENT.md` (replaces the container-only `hihi` `ENVIRONMENT.md`).
 - `config/termux.properties` — Managed 2×7 Termux `extra-keys` shortcut layout tailored for `pi`, `tmux`, and shell work (with swipe-up popups, `bell-character = ignore`, and `terminal-transcript-rows = 10000`).
@@ -55,6 +56,7 @@ Re-running `curl -fsSL https://oppo.o00o.dev | bash` on an already installed dev
 - `oppo font [--force]` — Installs or replaces `~/.termux/font.ttf` (`JetBrainsMonoNL Nerd Font Mono v3.5.1`).
 - `oppo keys [--force]` — Installs or updates the `pi`/`tmux` Termux `extra-keys` layout in `~/.termux/termux.properties`.
 - `oppo agents [--skip-pull]` — Fetches `harryngai/hihi` (`agents/`) and `harryngai/hihi-sh-agents-private`, then syncs `AGENTS.md`, `skills/`, and `references/` into Debian's `/root/.pi/agent/`.
+- `oppo jobs [add|list|run|logs|enable|disable|rm|start|stop]` — Schedules recurring (5-field cron) and one-off (`--in`, `--at`, `--once`) `pi --print` jobs (`oppo jobs --help` includes cron examples and safety notes).
 - `oppo update [--full] [--update-pi] [--force-keys] [--skip-agents]` — Pulls the latest `main` and runs a fast sync (skips repeated `pkg`/apt/font/Node/`pi` downloads and interactive SSH prompts; use `--full` for full setup or `--update-pi` to upgrade `pi`).
 - `oppo version` (`-v`, `--version`) — Prints the installed `oppo` version from `VERSION`.
 
