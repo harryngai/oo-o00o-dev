@@ -30,7 +30,7 @@ Re-running `curl -fsSL https://oo.o00o.dev | bash` on an already installed devic
 
 - `VERSION` — Single source of truth for the `oo` CLI version.
 - `scripts/install.sh` — Public, secret-free Termux bootstrap script (single source of truth served by the Worker). Verifies Termux, upgrades Termux packages and `openssl`, installs `git`, clones or pulls `harryngai/oo-o00o-dev`, and invokes `setup.sh`.
-- `setup.sh` — Idempotent Termux setup: installs `openssh` (port `8022`), `tmux`, `proot-distro`, `xz-utils`, `python`, optional `mosh` (`--with-mosh`), Termux font (`JetBrainsMonoNL Nerd Font Mono v3.5.1`), the `oo` CLI plus `oo-*` wrappers, and runs Debian provisioning.
+- `setup.sh` — Idempotent Termux setup: installs `openssh` (port `8022`), `tmux`, `proot-distro`, `xz-utils`, `python`, `termux-api`, optional `mosh` (`--with-mosh`), Termux font (`JetBrainsMonoNL Nerd Font Mono v3.5.1`), the `oo` CLI plus `oo-*` wrappers, and runs Debian provisioning.
 - `bin/oo` — Unified colorful CLI (respects `NO_COLOR` and TTY detection) for checking full status (`oo` / `oo status`), printing the version (`oo version`), and managing `start`, `stop`, `debian`, `pi`, `font`, `keys`, `agents`, `jobs`, and `update`.
 - `scripts/oo-jobs.py` — Stdlib-only Python scheduler for recurring (5-field cron) and one-off (`--in`, `--at`, `--once`) `pi --print` jobs inside a detached `tmux` session (`oo-jobs`).
 - `config/debian-color.sh` — Colorful interactive bash prompt (with git branch and exit-code indicator) and `--color=auto` aliases for `proot-distro` Debian.

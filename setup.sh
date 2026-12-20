@@ -337,7 +337,7 @@ is_debian_installed() {
 
 has_termux_base_cmds() {
   local cmd=""
-  for cmd in curl git gh jq sshd proot-distro tmux xz openssl python3; do
+  for cmd in curl git gh jq sshd proot-distro tmux xz openssl python3 termux-battery-status; do
     if ! command -v "$cmd" >/dev/null 2>&1; then
       return 1
     fi
@@ -439,7 +439,7 @@ main() {
       DEBIAN_FRONTEND=noninteractive pkg upgrade -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold
     fi
 
-    packages=(ca-certificates openssl curl git gh jq openssh proot-distro tmux xz-utils python)
+    packages=(ca-certificates openssl curl git gh jq openssh proot-distro tmux xz-utils python termux-api)
     if [[ "$WITH_MOSH" -eq 1 ]]; then
       packages+=(mosh)
     fi
@@ -543,6 +543,23 @@ Next step for SSH login:
   2. From your Mac on the same Wi-Fi, run:
      ssh-copy-id -p 8022 ${user_name}@${lan_ip}
   3. Re-run "bash ${REPO_DIR}/setup.sh --skip-upgrade" to disable password login.
+EOF
+  fi
+
+  local api_ok=0
+  if command -v termux-battery-status >/dev/null 2>&1; then
+    if (command -v timeout >/dev/null 2>&1 && [[ -n "$(timeout 2 termux-battery-status 2>/dev/null || true)" ]]) || \
+       (! command -v timeout >/dev/null 2>&1 && [[ -n "$(termux-battery-status 2>/dev/null || true)" ]]); then
+      api_ok=1
+    fi
+  fi
+  if [[ "$api_ok" -eq 0 ]]; then
+    cat <<EOF
+
+${C_YELLOW}Optional: Termux:API app not detected${C_RESET} (needed for battery % and exact Wi-Fi IP):
+  Install from the SAME source as Termux, open it once, then re-run "oo":
+  - GitHub Releases: https://github.com/termux/termux-api/releases/latest
+  - F-Droid:         https://f-droid.org/packages/com.termux.api/
 EOF
   fi
 

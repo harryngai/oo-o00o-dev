@@ -467,14 +467,17 @@ EOF
   fi
   print_kv "Wake lock" "$wl_line"
 
-  if command -v termux-battery-status >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
-    if command -v timeout >/dev/null 2>&1; then
-      bat_raw="$(timeout 3 termux-battery-status 2>/dev/null || true)"
-    else
-      bat_raw="$(termux-battery-status 2>/dev/null || true)"
-    fi
-    if [[ -n "$bat_raw" ]]; then
-      bat_line="$(jq -r '"\(.percentage)% (\(.status), \(.plugged))"' <<< "$bat_raw" 2>/dev/null || printf '%sunavailable%s' "$C_YELLOW" "$C_RESET")"
+  if command -v termux-battery-status >/dev/null 2>&1; then
+    bat_line="${C_YELLOW}unavailable${C_RESET} (install Termux:API app from same source as Termux)"
+    if command -v jq >/dev/null 2>&1; then
+      if command -v timeout >/dev/null 2>&1; then
+        bat_raw="$(timeout 3 termux-battery-status 2>/dev/null || true)"
+      else
+        bat_raw="$(termux-battery-status 2>/dev/null || true)"
+      fi
+      if [[ -n "$bat_raw" ]]; then
+        bat_line="$(jq -r '"\(.percentage)% (\(.status), \(.plugged))"' <<< "$bat_raw" 2>/dev/null || printf '%sunavailable%s' "$C_YELLOW" "$C_RESET")"
+      fi
     fi
   fi
   print_kv "Battery" "$bat_line"
@@ -856,6 +859,7 @@ cmd_status() {
   local pub_ip=""
   local ssh_port=""
   local ssh_pids=""
+  local host_fp=""
   local pw_auth=""
   local pw_display=""
   local key_count="0"
@@ -918,14 +922,17 @@ cmd_status() {
 
   printf '\n'
   print_section "Resources"
-  if command -v termux-battery-status >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
-    if command -v timeout >/dev/null 2>&1; then
-      bat_raw="$(timeout 3 termux-battery-status 2>/dev/null || true)"
-    else
-      bat_raw="$(termux-battery-status 2>/dev/null || true)"
-    fi
-    if [[ -n "$bat_raw" ]]; then
-      bat_line="$(jq -r '"\(.percentage)% (\(.status), \(.plugged), \(.temperature)C)"' <<< "$bat_raw" 2>/dev/null || printf '%sunavailable%s' "$C_YELLOW" "$C_RESET")"
+  if command -v termux-battery-status >/dev/null 2>&1; then
+    bat_line="${C_YELLOW}unavailable${C_RESET} (install Termux:API app from same source as Termux)"
+    if command -v jq >/dev/null 2>&1; then
+      if command -v timeout >/dev/null 2>&1; then
+        bat_raw="$(timeout 3 termux-battery-status 2>/dev/null || true)"
+      else
+        bat_raw="$(termux-battery-status 2>/dev/null || true)"
+      fi
+      if [[ -n "$bat_raw" ]]; then
+        bat_line="$(jq -r '"\(.percentage)% (\(.status), \(.plugged), \(.temperature)C)"' <<< "$bat_raw" 2>/dev/null || printf '%sunavailable%s' "$C_YELLOW" "$C_RESET")"
+      fi
     fi
   fi
   print_kv "Battery" "$bat_line"
@@ -1022,6 +1029,13 @@ cmd_status() {
   fi
   print_kv "mosh" "$mosh_line"
   print_kv "LAN command" "${C_CYAN}ssh -p ${ssh_port} ${user_name}@${lan_ip:-<phone-wifi-ip>}${C_RESET}"
+  if [[ -f "$PREFIX_DIR/etc/ssh/ssh_host_ed25519_key.pub" ]] && command -v ssh-keygen >/dev/null 2>&1; then
+    host_fp="$(ssh-keygen -lf "$PREFIX_DIR/etc/ssh/ssh_host_ed25519_key.pub" 2>/dev/null | awk '{print $2}' || true)"
+    if [[ -n "$host_fp" ]]; then
+      print_kv "Host key" "${host_fp} (ed25519)"
+    fi
+  fi
+  print_kv "Reset known" "${C_DIM}ssh-keygen -R \"[${lan_ip:-<phone-wifi-ip>}]:${ssh_port}\"${C_RESET} (only if fingerprint matches)"
 
   printf '\n'
   print_section "tmux"
