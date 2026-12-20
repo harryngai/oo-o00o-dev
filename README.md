@@ -65,9 +65,9 @@ Swipe up on a button for the popup action:
 | Row | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Row 1 | `ESC` (`^C`) | `/` (`\|`) | `-` (`_`) | `~` (`$`) | `HOME` (`END`) | `UP` (`PGUP`) | `KEYBOARD` (`DRAWER`) |
-| Row 2 | `S-TAB` (`TAB`) | `NL` (`PASTE`) | `CTRL` (`^B`) | `ALT` (`^D`) | `LEFT` (`◀W`) | `DOWN` (`PGDN`) | `RIGHT` (`W▶`) |
+| Row 2 | `S-TAB` (`TAB`) | `NL` (`PASTE`) | `CTRL` (`ALT`) | `^B` (`DET`) | `LEFT` (`◀W`) | `DOWN` (`PGDN`) | `RIGHT` (`W▶`) |
 
-`NL` sends `Ctrl+J` (Pi's universal newline binding, since Termux maps `Shift+Enter` to plain `\r`).
+`NL` sends `Ctrl+J` (Pi's universal newline binding, since Termux maps `Shift+Enter` to plain `\r`), `^B` sends the `tmux` prefix (`Ctrl+B`), and `DET` sends `Ctrl+B` then `d` to detach `tmux`. `ALT` works as a swipe-up sticky modifier without a separate button highlight.
 
 ## `setup.sh` Options
 
