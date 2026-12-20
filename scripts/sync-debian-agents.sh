@@ -8,6 +8,7 @@ set -euo pipefail
 SRC_ROOT="${1:-/mnt/oo-agents}"
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENV_SRC="$REPO_DIR/config/ENVIRONMENT.md"
+LOCAL_AGENTS_EXAMPLE="$REPO_DIR/config/AGENTS.local.md.example"
 HIHI_AGENTS="$SRC_ROOT/hihi/agents"
 META_SRC="$SRC_ROOT/.sync-meta"
 AGENT_DIR="${PI_CODING_AGENT_DIR:-/root/.pi/agent}"
@@ -66,7 +67,14 @@ main() {
   mkdir -p "$AGENT_DIR"
   chmod 700 "$AGENT_DIR"
 
-  # 1. Layer shared AGENTS.md + optional local ~/.pi/agent/AGENTS.local.md.
+  # 1. Seed AGENTS.local.md once from example if missing; preserve existing file.
+  if [[ ! -e "$AGENT_DIR/AGENTS.local.md" && -f "$LOCAL_AGENTS_EXAMPLE" ]]; then
+    cp "$LOCAL_AGENTS_EXAMPLE" "$AGENT_DIR/AGENTS.local.md"
+    chmod 600 "$AGENT_DIR/AGENTS.local.md"
+    printf 'Seeded %s/AGENTS.local.md from example.\n' "$AGENT_DIR"
+  fi
+
+  # Layer shared AGENTS.md + optional local ~/.pi/agent/AGENTS.local.md.
   tmp_agents="$(mktemp "$AGENT_DIR/.AGENTS.md.XXXXXX")"
   cp "$HIHI_AGENTS/AGENTS.md" "$tmp_agents"
   if [[ -s "$AGENT_DIR/AGENTS.local.md" ]]; then

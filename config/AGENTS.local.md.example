@@ -1,0 +1,12 @@
+# Local Agent Rules
+
+Personal instructions layered on top of the shared `AGENTS.md`.
+Seeded once to `/root/.pi/agent/AGENTS.local.md` if missing, then preserved across `oo update` and `oo agents`.
+Edit or clear this file freely. Keep credentials and tokens out of it.
+
+## Communication
+
+1. **Chat: 香港書面語 by default.**
+   Use formal written Traditional Chinese with Hong Kong vocabulary and avoid Mainland and Northern regional phrasing unless the user requests another language.
+2. **Artifacts: English by default.**
+   Use English for code, comments, documentation, commit messages, and PR text unless the task requires another language.
