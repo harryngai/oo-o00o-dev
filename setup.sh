@@ -13,6 +13,7 @@ SSH_DIR="$HOME/.ssh"
 SSH_CONFIG="$PREFIX_DIR/etc/ssh/sshd_config"
 AUTHORIZED_KEYS="$SSH_DIR/authorized_keys"
 PROJECTS_DIR="$HOME/projects"
+AGENTS_SRC_DIR="${AGENTS_SRC_DIR:-$HOME/.local/share/oppo-o00o-dev/sources}"
 TMUX_CONF_SRC="$REPO_DIR/config/tmux.conf"
 TMUX_CONF_DEST="$HOME/.config/oppo-o00o-dev/tmux.conf"
 DEBIAN_ROOTFS_V5="$PREFIX_DIR/var/lib/proot-distro/containers/debian/rootfs"
@@ -28,6 +29,7 @@ SKIP_FONT=0
 FORCE_FONT=0
 SKIP_KEYS=0
 FORCE_KEYS=0
+SKIP_AGENTS=0
 
 C_RESET=""
 C_BOLD=""
@@ -60,6 +62,7 @@ Options:
   --force-font     Replace an existing ~/.termux/font.ttf (creates a backup)
   --skip-keys      Skip installing pi/tmux Termux shortcut keys
   --force-keys     Replace an existing unmanaged extra-keys setting (creates a backup)
+  --skip-agents    Skip syncing hihi AGENTS.md, skills, and references into Pi
   -h, --help       Show this help message
 EOF
 }
@@ -77,6 +80,7 @@ parse_args() {
       --force-font) FORCE_FONT=1 ;;
       --skip-keys) SKIP_KEYS=1 ;;
       --force-keys) FORCE_KEYS=1 ;;
+      --skip-agents) SKIP_AGENTS=1 ;;
       -h|--help)
         usage
         exit 0
@@ -315,6 +319,7 @@ main() {
   local packages=()
   local font_args=()
   local keys_args=()
+  local proot_args=()
   local user_name=""
   local lan_ip=""
 
@@ -371,17 +376,32 @@ main() {
   install_tmux_config
   install_helpers
 
-  printf '%s%s[5/6]%s Setting up proot-distro Debian and pi...\n' "$C_BOLD" "$C_CYAN" "$C_RESET"
+  printf '%s%s[5/6]%s Setting up proot-distro Debian, pi, and hihi agents...\n' "$C_BOLD" "$C_CYAN" "$C_RESET"
+  if [[ "$SKIP_AGENTS" -eq 1 ]]; then
+    printf 'Skipped hihi AGENTS.md/skills sync (--skip-agents).\n'
+  else
+    if ! bash "$REPO_DIR/scripts/install-agents.sh" --no-sync-debian; then
+      printf '%sWarning:%s could not fetch hihi agent repos; run "oppo agents" later to retry.\n' "$C_YELLOW" "$C_RESET" >&2
+    fi
+  fi
+
   if ! is_debian_installed; then
     proot-distro install debian
   else
     printf '%sDebian container already installed.%s\n' "$C_GREEN" "$C_RESET"
   fi
 
+  proot_args=(
+    --shared-tmp
+    --bind "$REPO_DIR:/mnt/oppo-o00o-dev"
+    --bind "$PROJECTS_DIR:/root/projects"
+  )
+  if [[ "$SKIP_AGENTS" -eq 0 && -f "$AGENTS_SRC_DIR/hihi/agents/AGENTS.md" ]]; then
+    proot_args+=(--bind "$AGENTS_SRC_DIR:/mnt/oppo-agents")
+  fi
+
   proot-distro login debian \
-    --shared-tmp \
-    --bind "$REPO_DIR:/mnt/oppo-o00o-dev" \
-    --bind "$PROJECTS_DIR:/root/projects" \
+    "${proot_args[@]}" \
     -- env UPDATE_PI="$UPDATE_PI" FAST_DEBIAN="$FAST_DEBIAN" bash /mnt/oppo-o00o-dev/scripts/debian-setup.sh
 
   printf '%s%s[6/6]%s Starting sshd and wake lock...\n' "$C_BOLD" "$C_CYAN" "$C_RESET"
@@ -405,6 +425,7 @@ Start services:  ${C_CYAN}oppo start${C_RESET}        (alias: oppo-start)
 Stop services:   ${C_CYAN}oppo stop${C_RESET}         (alias: oppo-stop)
 Termux font:     ${C_CYAN}oppo font${C_RESET}         (add --force to replace)
 Extra keys:      ${C_CYAN}oppo keys${C_RESET}         (add --force to replace)
+Agents sync:     ${C_CYAN}oppo agents${C_RESET}       (AGENTS.md, skills, references)
 Fast update:     ${C_CYAN}oppo update${C_RESET}       (add --full or --update-pi)
 Projects folder: ${PROJECTS_DIR} (mounted at /root/projects in Debian)
 EOF

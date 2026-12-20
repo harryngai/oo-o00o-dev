@@ -186,6 +186,11 @@ main() {
   printf '[Debian 4/4] Configuring colorful bash prompt...\n'
   install_debian_color
 
+  if [[ -f /mnt/oppo-agents/hihi/agents/AGENTS.md && -f "$REPO_DIR/scripts/sync-debian-agents.sh" ]]; then
+    printf 'Syncing hihi AGENTS.md, skills, and references into Pi agent dir...\n'
+    bash "$REPO_DIR/scripts/sync-debian-agents.sh" /mnt/oppo-agents
+  fi
+
   mkdir -p /root/projects
 
   if command -v pi >/dev/null 2>&1; then

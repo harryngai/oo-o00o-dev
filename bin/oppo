@@ -72,6 +72,7 @@ ${C_BOLD}Commands:${C_RESET}
   ${C_CYAN}pi${C_RESET}               Acquire wake lock and attach/start the tmux "pi" session
   ${C_CYAN}font${C_RESET} [--force]   Install or reinstall the Termux font (JetBrainsMonoNL Nerd Font Mono)
   ${C_CYAN}keys${C_RESET} [--force]   Install or update pi/tmux Termux shortcut keys (extra-keys)
+  ${C_CYAN}agents${C_RESET} [opts]    Sync hihi AGENTS.md, skills, and references into Pi (--skip-pull)
   ${C_CYAN}update${C_RESET} [opts]    Pull latest repo and sync configs fast (--full, --update-pi)
   ${C_CYAN}version${C_RESET}          Show oppo version (-v, --version)
   ${C_CYAN}help${C_RESET}             Show this help message (-h, --help)
@@ -312,10 +313,20 @@ cmd_keys() {
   exec bash "$script" "$@"
 }
 
+cmd_agents() {
+  local script="$REPO_DIR/scripts/install-agents.sh"
+  if [[ ! -f "$script" ]]; then
+    printf '%sError:%s %s not found.\n' "$C_RED" "$C_RESET" "$script" >&2
+    exit 1
+  fi
+  exec bash "$script" "$@"
+}
+
 cmd_update() {
   local full=0
   local update_pi=0
   local force_keys=0
+  local skip_agents=0
   local status_out=""
   local setup_args=()
   local before_sha=""
@@ -326,15 +337,17 @@ cmd_update() {
       --full) full=1 ;;
       --update-pi) update_pi=1 ;;
       --force-keys) force_keys=1 ;;
+      --skip-agents) skip_agents=1 ;;
       -h|--help)
         cat <<'EOF'
 Usage: oppo update [options]
 
 Options:
-  --full        Run full setup (pkg upgrade, apt check, and SSH prompts)
-  --update-pi   Upgrade @earendil-works/pi-coding-agent inside Debian
-  --force-keys  Replace an unmanaged extra-keys setting (creates a backup)
-  -h, --help    Show this help message
+  --full         Run full setup (pkg upgrade, apt check, and SSH prompts)
+  --update-pi    Upgrade @earendil-works/pi-coding-agent inside Debian
+  --force-keys   Replace an unmanaged extra-keys setting (creates a backup)
+  --skip-agents  Skip syncing hihi AGENTS.md, skills, and references
+  -h, --help     Show this help message
 EOF
         return 0
         ;;
@@ -382,6 +395,9 @@ EOF
   if [[ "$force_keys" -eq 1 ]]; then
     setup_args+=(--force-keys)
   fi
+  if [[ "$skip_agents" -eq 1 ]]; then
+    setup_args+=(--skip-agents)
+  fi
 
   printf '%s[2/2]%s Running setup.sh %s...\n' "$C_CYAN" "$C_RESET" "${setup_args[*]:-}"
   bash "$REPO_DIR/setup.sh" "${setup_args[@]:+"${setup_args[@]}"}"
@@ -426,6 +442,10 @@ cmd_status() {
   local deb_ver=""
   local deb_node=""
   local deb_pi=""
+  local ag_skills=""
+  local ag_refs=""
+  local ag_hihi=""
+  local ag_priv=""
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -619,23 +639,28 @@ cmd_status() {
   fi
 
   if command -v proot-distro >/dev/null 2>&1; then
+    local probe_cmd='
+      printf "DEB=%s\n" "$(cat /etc/debian_version 2>/dev/null || echo unknown)"
+      printf "NODE=%s\n" "$(node -v 2>/dev/null || echo missing)"
+      printf "PI=%s\n" "$(pi --version 2>/dev/null || echo missing)"
+      meta="${PI_CODING_AGENT_DIR:-/root/.pi/agent}/.oppo-agents-synced"
+      if [ -f "$meta" ]; then
+        cat "$meta"
+      fi
+    '
     if command -v timeout >/dev/null 2>&1; then
-      deb_out="$(timeout 15 proot-distro login debian --shared-tmp -- bash -lc '
-        printf "DEB=%s\n" "$(cat /etc/debian_version 2>/dev/null || echo unknown)"
-        printf "NODE=%s\n" "$(node -v 2>/dev/null || echo missing)"
-        printf "PI=%s\n" "$(pi --version 2>/dev/null || echo missing)"
-      ' 2>/dev/null || true)"
+      deb_out="$(timeout 15 proot-distro login debian --shared-tmp -- bash -lc "$probe_cmd" 2>/dev/null || true)"
     else
-      deb_out="$(proot-distro login debian --shared-tmp -- bash -lc '
-        printf "DEB=%s\n" "$(cat /etc/debian_version 2>/dev/null || echo unknown)"
-        printf "NODE=%s\n" "$(node -v 2>/dev/null || echo missing)"
-        printf "PI=%s\n" "$(pi --version 2>/dev/null || echo missing)"
-      ' 2>/dev/null || true)"
+      deb_out="$(proot-distro login debian --shared-tmp -- bash -lc "$probe_cmd" 2>/dev/null || true)"
     fi
     if [[ -n "$deb_out" ]]; then
       deb_ver="$(awk -F= '/^DEB=/{print $2; exit}' <<< "$deb_out")"
       deb_node="$(awk -F= '/^NODE=/{print $2; exit}' <<< "$deb_out")"
       deb_pi="$(awk -F= '/^PI=/{print $2; exit}' <<< "$deb_out")"
+      ag_skills="$(awk -F= '/^SKILLS=/{print $2; exit}' <<< "$deb_out")"
+      ag_refs="$(awk -F= '/^REFS=/{print $2; exit}' <<< "$deb_out")"
+      ag_hihi="$(awk -F= '/^HIHI_SHA=/{print $2; exit}' <<< "$deb_out")"
+      ag_priv="$(awk -F= '/^PRIV_SHA=/{print $2; exit}' <<< "$deb_out")"
       print_kv "Debian" "${C_GREEN}${deb_ver:-unknown}${C_RESET}"
       if [[ "$deb_node" == "missing" || -z "$deb_node" ]]; then
         print_kv "Node.js" "${C_RED}missing${C_RESET}"
@@ -646,6 +671,11 @@ cmd_status() {
         print_kv "pi" "${C_RED}missing${C_RESET}"
       else
         print_kv "pi" "${C_GREEN}${deb_pi}${C_RESET}"
+      fi
+      if [[ -n "$ag_skills" ]]; then
+        print_kv "Agents" "${C_GREEN}AGENTS.md + ${ag_skills} skills + ${ag_refs:-0} refs${C_RESET} (hihi@${ag_hihi:-?}, priv@${ag_priv:-none})"
+      else
+        print_kv "Agents" "${C_YELLOW}not synced${C_RESET} (run: ${C_CYAN}oppo agents${C_RESET})"
       fi
     else
       print_kv "Debian" "${C_YELLOW}installed${C_RESET} (probe failed or timed out)"
@@ -671,6 +701,7 @@ main() {
     pi) cmd_pi "$@" ;;
     font) cmd_font "$@" ;;
     keys) cmd_keys "$@" ;;
+    agents) cmd_agents "$@" ;;
     update) cmd_update "$@" ;;
     version|-v|--version) cmd_version ;;
     -h|--help|help)

@@ -34,10 +34,13 @@ Re-running `curl -fsSL https://oppo.o00o.dev | bash` on an already installed dev
 - `setup.sh` — Idempotent Termux setup: installs `openssh` (port `8022`), `tmux`, `proot-distro`, `xz-utils`, optional `mosh` (`--with-mosh`), Termux font (`JetBrainsMonoNL Nerd Font Mono v3.5.1`), the `oppo` CLI plus `oppo-*` wrappers, and runs Debian provisioning.
 - `bin/oppo` — Unified colorful CLI (respects `NO_COLOR` and TTY detection) for checking full status (`oppo` / `oppo status`), printing the version (`oppo version`), and managing `start`, `stop`, `debian`, `pi`, and `font`.
 - `config/debian-color.sh` — Colorful interactive bash prompt (with git branch and exit-code indicator) and `--color=auto` aliases for `proot-distro` Debian.
+- `config/ENVIRONMENT.md` — Device-agnostic runtime notes for Android Termux + `proot-distro` Debian, synced into `/root/.pi/agent/ENVIRONMENT.md` (replaces the container-only `hihi` `ENVIRONMENT.md`).
 - `config/termux.properties` — Managed 2×7 Termux `extra-keys` shortcut layout tailored for `pi`, `tmux`, and shell work (with swipe-up popups, `bell-character = ignore`, and `terminal-transcript-rows = 10000`).
 - `scripts/install-font.sh` — Downloads and SHA-256-verifies `JetBrainsMonoNLNerdFontMono-Regular.ttf` (`nerd-fonts v3.5.1`) into `~/.termux/font.ttf` and runs `termux-reload-settings` to fix Oppo/ColorOS Termux's default font.
 - `scripts/install-keys.sh` — Installs or updates the managed `oppo-o00o-dev` block in `~/.termux/termux.properties` and runs `termux-reload-settings` (preserves unmanaged custom `extra-keys` unless `--force`).
-- `scripts/debian-setup.sh` — Runs inside `proot-distro` Debian: installs base dev packages, Node.js 22 (`>= 22.19.0`, SHA-256 verified official tarball), `@earendil-works/pi-coding-agent`, and `config/debian-color.sh`.
+- `scripts/install-agents.sh` — Fetches authoritative `AGENTS.md`, `skills/`, and `references/` from `harryngai/hihi` (sparse `agents/` checkout) and `harryngai/hihi-sh-agents-private` on Termux using `gh auth` (without duplicating shared rules inside this repo).
+- `scripts/sync-debian-agents.sh` — Layers the fetched `AGENTS.md`, `references/`, and `skills/` plus `config/ENVIRONMENT.md` into Debian's `/root/.pi/agent/` without touching `auth.json`, `settings.json`, or `sessions/`. Excludes container-only files (`hihi`'s `ENVIRONMENT.md`, `extensions/local-providers.ts`).
+- `scripts/debian-setup.sh` — Runs inside `proot-distro` Debian: installs base dev packages, Node.js 22 (`>= 22.19.0`, SHA-256 verified official tarball), `@earendil-works/pi-coding-agent`, `config/debian-color.sh`, and synced `hihi` agents when mounted.
 - `config/tmux.conf` — Minimal `tmux` defaults sourced from `~/.tmux.conf`.
 - `bootstrap/` — Cloudflare Worker serving `scripts/install.sh` when `User-Agent` starts with `curl/` or on `/install.sh`, and a minimal HTML info page for browsers.
 - `tests/test_worker.mjs` — Node tests for the bootstrap Worker routing and headers.
@@ -51,7 +54,8 @@ Re-running `curl -fsSL https://oppo.o00o.dev | bash` on an already installed dev
 - `oppo pi` (`oppo-pi`) — Acquires wake lock and creates/attaches the `pi` `tmux` session running `pi` inside Debian.
 - `oppo font [--force]` — Installs or replaces `~/.termux/font.ttf` (`JetBrainsMonoNL Nerd Font Mono v3.5.1`).
 - `oppo keys [--force]` — Installs or updates the `pi`/`tmux` Termux `extra-keys` layout in `~/.termux/termux.properties`.
-- `oppo update [--full] [--update-pi] [--force-keys]` — Pulls the latest `main` and runs a fast sync (skips repeated `pkg`/apt/font/Node/`pi` downloads and interactive SSH prompts; use `--full` for full setup or `--update-pi` to upgrade `pi`).
+- `oppo agents [--skip-pull]` — Fetches `harryngai/hihi` (`agents/`) and `harryngai/hihi-sh-agents-private`, then syncs `AGENTS.md`, `skills/`, and `references/` into Debian's `/root/.pi/agent/`.
+- `oppo update [--full] [--update-pi] [--force-keys] [--skip-agents]` — Pulls the latest `main` and runs a fast sync (skips repeated `pkg`/apt/font/Node/`pi` downloads and interactive SSH prompts; use `--full` for full setup or `--update-pi` to upgrade `pi`).
 - `oppo version` (`-v`, `--version`) — Prints the installed `oppo` version from `VERSION`.
 
 ### Termux Extra Keys Layout (`oppo keys`)
@@ -73,6 +77,7 @@ bash ~/oppo-o00o-dev/setup.sh --skip-font
 bash ~/oppo-o00o-dev/setup.sh --force-font
 bash ~/oppo-o00o-dev/setup.sh --skip-keys
 bash ~/oppo-o00o-dev/setup.sh --force-keys
+bash ~/oppo-o00o-dev/setup.sh --skip-agents
 ```
 
 ## Bootstrap Worker (`bootstrap/`)
