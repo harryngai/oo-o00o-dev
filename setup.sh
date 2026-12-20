@@ -188,8 +188,11 @@ configure_ssh() {
 
   if ! has_authorized_key && [[ -t 0 ]]; then
     printf '\nNo SSH public key found in %s.\n' "$AUTHORIZED_KEYS"
-    printf 'Paste an SSH public key now (single line, or press Enter to skip): '
-    read -r pubkey || pubkey=""
+    printf 'Paste an SSH public key now (single line, auto-skip in 10s): '
+    if ! read -r -t 10 pubkey; then
+      printf '\n'
+      pubkey=""
+    fi
     pubkey="${pubkey%$'\r'}"
     if [[ -n "$pubkey" ]]; then
       if validate_ssh_pubkey "$pubkey"; then
@@ -207,8 +210,11 @@ configure_ssh() {
       cfg_has_pw_off=1
     fi
     if [[ "$cfg_has_pw_off" -eq 0 && -t 0 ]]; then
-      printf 'Disable SSH password authentication and allow keys only? [y/N]: '
-      read -r reply || reply=""
+      printf 'Disable SSH password authentication and allow keys only? [y/N] (auto-skip in 10s): '
+      if ! read -r -t 10 reply; then
+        printf '\n'
+        reply=""
+      fi
       reply="${reply%$'\r'}"
       if [[ "$reply" =~ ^[Yy] ]]; then
         backup="${SSH_CONFIG}.bak.$(date +%Y%m%d%H%M%S)"
