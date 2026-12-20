@@ -360,6 +360,191 @@ cmd_jobs() {
   exec python3 "$script" "$@"
 }
 
+check_package_updates() {
+  local tx_up=""
+  local tx_count=0
+  local tx_sample=""
+  local deb_probe=""
+  local deb_out=""
+  local d_apt_ok=""
+  local d_apt_cnt=""
+  local d_apt_list=""
+  local d_npm_ok="0"
+  local d_node_cur=""
+  local d_node_lat=""
+  local d_pi_cur=""
+  local d_pi_lat=""
+  local d_wr_cur=""
+  local d_wr_lat=""
+  local d_cf_cur=""
+  local d_cf_lat=""
+
+  printf '\n'
+  print_section "Package Updates"
+
+  # 1. Termux apt packages
+  if command -v apt-get >/dev/null 2>&1 && command -v apt >/dev/null 2>&1; then
+    if (command -v timeout >/dev/null 2>&1 && timeout 15 env DEBIAN_FRONTEND=noninteractive apt-get update -qq >/dev/null 2>&1) || \
+       (! command -v timeout >/dev/null 2>&1 && DEBIAN_FRONTEND=noninteractive apt-get update -qq >/dev/null 2>&1); then
+      tx_up="$(apt list --upgradable 2>/dev/null | awk -F/ 'NR>1 && $1!="" {print $1}' || true)"
+      if [[ -z "$tx_up" ]]; then
+        print_kv "Termux pkgs" "${C_GREEN}up to date${C_RESET}"
+      else
+        tx_count="$(wc -l <<< "$tx_up" | tr -d ' ')"
+        tx_sample="$(head -n 5 <<< "$tx_up" | awk 'NR==1{printf "%s",$0; next} {printf ", %s",$0} END{if (NR>0) printf "\n"}')"
+        if (( tx_count > 5 )); then
+          tx_sample="${tx_sample}, ..."
+        fi
+        print_kv "Termux pkgs" "${C_YELLOW}${tx_count} upgradable${C_RESET} (${tx_sample}) — run: ${C_CYAN}pkg upgrade${C_RESET}"
+      fi
+    else
+      print_kv "Termux pkgs" "${C_YELLOW}unavailable${C_RESET} (apt update failed or offline)"
+    fi
+  fi
+
+  # 2. Debian apt, Node.js 22, pi, and optional wrangler/cf (single proot call)
+  if ! is_debian_installed || ! command -v proot-distro >/dev/null 2>&1; then
+    print_kv "Debian" "${C_DIM}not installed${C_RESET}"
+    return 0
+  fi
+
+  deb_probe='
+    export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    if DEBIAN_FRONTEND=noninteractive apt-get update -qq >/dev/null 2>&1; then
+      printf "APT_OK=1\n"
+      up="$(apt list --upgradable 2>/dev/null | awk -F/ '\''NR>1 && $1!="" {print $1}'\'' || true)"
+      if [ -n "$up" ]; then
+        printf "APT_CNT=%s\n" "$(wc -l <<< "$up" | tr -d " ")"
+        printf "APT_LIST=%s\n" "$(head -n 5 <<< "$up" | awk '\''NR==1{printf "%s",$0; next} {printf ", %s",$0} END{if (NR>0) printf "\n"}'\'')"
+      else
+        printf "APT_CNT=0\n"
+      fi
+    else
+      printf "APT_OK=0\n"
+    fi
+
+    if command -v node >/dev/null 2>&1; then
+      printf "NODE_CUR=%s\n" "$(node -v 2>/dev/null || true)"
+      if command -v curl >/dev/null 2>&1; then
+        lat="$(curl -fsSL --max-time 4 https://nodejs.org/dist/latest-v22.x/SHASUMS256.txt 2>/dev/null | awk '\''$2 ~ /^node-v22\.[0-9]+\.[0-9]+-linux-/ {sub(/^node-/, "", $2); sub(/-linux-.*$/, "", $2); print $2; exit}'\'' || true)"
+        printf "NODE_LAT=%s\n" "$lat"
+      fi
+    fi
+
+    outdated_json=""
+    npm_ok=0
+    if command -v npm >/dev/null 2>&1; then
+      outdated_json="$(npm outdated -g --json 2>/dev/null)"
+      npm_rc=$?
+      if [ "$npm_rc" -eq 0 ]; then
+        npm_ok=1
+      elif [ "$npm_rc" -eq 1 ] && [ -n "$outdated_json" ]; then
+        if command -v jq >/dev/null 2>&1 && jq -e '\''type == "object" and (.error | not)'\'' <<< "$outdated_json" >/dev/null 2>&1; then
+          npm_ok=1
+        fi
+      fi
+    fi
+    printf "NPM_OK=%s\n" "$npm_ok"
+    latest_of() {
+      local pkg="$1"
+      if [ "$npm_ok" -ne 1 ] || [ -z "$outdated_json" ] || ! command -v jq >/dev/null 2>&1; then
+        return 0
+      fi
+      jq -r --arg p "$pkg" '\''.[$p].latest // empty'\'' <<< "$outdated_json" 2>/dev/null || true
+    }
+
+    if command -v pi >/dev/null 2>&1; then
+      printf "PI_CUR=%s\n" "$(pi --version 2>/dev/null | head -n 1 || true)"
+      printf "PI_LAT=%s\n" "$(latest_of "@earendil-works/pi-coding-agent")"
+    fi
+    if command -v wrangler >/dev/null 2>&1; then
+      printf "WR_CUR=%s\n" "$(wrangler --version 2>/dev/null | head -n 1 || true)"
+      printf "WR_LAT=%s\n" "$(latest_of "wrangler")"
+    fi
+    if command -v cf >/dev/null 2>&1; then
+      printf "CF_CUR=%s\n" "$(cf --version 2>/dev/null | head -n 1 || true)"
+      printf "CF_LAT=%s\n" "$(latest_of "cf")"
+    fi
+  '
+
+  if command -v timeout >/dev/null 2>&1; then
+    deb_out="$(timeout 30 proot-distro login debian --shared-tmp -- bash -c "$deb_probe" 2>/dev/null || true)"
+  else
+    deb_out="$(proot-distro login debian --shared-tmp -- bash -c "$deb_probe" 2>/dev/null || true)"
+  fi
+
+  if [[ -z "$deb_out" ]]; then
+    print_kv "Debian" "${C_YELLOW}unavailable${C_RESET} (probe failed or timed out)"
+    return 0
+  fi
+
+  d_apt_ok="$(awk -F= '/^APT_OK=/{print $2; exit}' <<< "$deb_out")"
+  d_apt_cnt="$(awk -F= '/^APT_CNT=/{print $2; exit}' <<< "$deb_out")"
+  d_apt_list="$(awk -F= '/^APT_LIST=/{print substr($0,10); exit}' <<< "$deb_out")"
+  d_npm_ok="$(awk -F= '/^NPM_OK=/{print $2; exit}' <<< "$deb_out")"
+  d_node_cur="$(awk -F= '/^NODE_CUR=/{print $2; exit}' <<< "$deb_out")"
+  d_node_lat="$(awk -F= '/^NODE_LAT=/{print $2; exit}' <<< "$deb_out")"
+  d_pi_cur="$(awk -F= '/^PI_CUR=/{print substr($0,8); exit}' <<< "$deb_out")"
+  d_pi_lat="$(awk -F= '/^PI_LAT=/{print $2; exit}' <<< "$deb_out")"
+  d_wr_cur="$(awk -F= '/^WR_CUR=/{print substr($0,8); exit}' <<< "$deb_out")"
+  d_wr_lat="$(awk -F= '/^WR_LAT=/{print $2; exit}' <<< "$deb_out")"
+  d_cf_cur="$(awk -F= '/^CF_CUR=/{print substr($0,8); exit}' <<< "$deb_out")"
+  d_cf_lat="$(awk -F= '/^CF_LAT=/{print $2; exit}' <<< "$deb_out")"
+
+  if [[ "$d_apt_ok" == "1" ]]; then
+    if [[ ! "$d_apt_cnt" =~ ^[0-9]+$ || "$d_apt_cnt" == "0" ]]; then
+      print_kv "Debian apt" "${C_GREEN}up to date${C_RESET}"
+    else
+      if (( d_apt_cnt > 5 )); then
+        d_apt_list="${d_apt_list}, ..."
+      fi
+      print_kv "Debian apt" "${C_YELLOW}${d_apt_cnt} upgradable${C_RESET} (${d_apt_list}) — run: ${C_CYAN}oo debian -- apt upgrade${C_RESET}"
+    fi
+  else
+    print_kv "Debian apt" "${C_YELLOW}unavailable${C_RESET} (apt update failed or offline)"
+  fi
+
+  if [[ -n "$d_node_cur" ]]; then
+    if [[ -n "$d_node_lat" && "$d_node_cur" != "$d_node_lat" ]]; then
+      print_kv "Node.js" "${C_YELLOW}${d_node_cur} -> ${d_node_lat}${C_RESET} available"
+    elif [[ -n "$d_node_lat" ]]; then
+      print_kv "Node.js" "${C_GREEN}${d_node_cur}${C_RESET} (latest v22)"
+    else
+      print_kv "Node.js" "${d_node_cur}"
+    fi
+  fi
+
+  if [[ -n "$d_pi_cur" ]]; then
+    if [[ -n "$d_pi_lat" && "$d_pi_cur" != "$d_pi_lat" ]]; then
+      print_kv "pi" "${C_YELLOW}${d_pi_cur} -> ${d_pi_lat}${C_RESET} — run: ${C_CYAN}oo update --update-pi${C_RESET}"
+    elif [[ "$d_npm_ok" == "1" ]]; then
+      print_kv "pi" "${C_GREEN}${d_pi_cur}${C_RESET} (up to date)"
+    else
+      print_kv "pi" "${d_pi_cur} (${C_DIM}update check unavailable${C_RESET})"
+    fi
+  fi
+
+  if [[ -n "$d_wr_cur" ]]; then
+    if [[ -n "$d_wr_lat" && "$d_wr_cur" != "$d_wr_lat" ]]; then
+      print_kv "wrangler" "${C_YELLOW}${d_wr_cur} -> ${d_wr_lat}${C_RESET} — run: ${C_CYAN}oo debian -- npm i -g wrangler${C_RESET}"
+    elif [[ "$d_npm_ok" == "1" ]]; then
+      print_kv "wrangler" "${C_GREEN}${d_wr_cur}${C_RESET} (up to date)"
+    else
+      print_kv "wrangler" "${d_wr_cur} (${C_DIM}update check unavailable${C_RESET})"
+    fi
+  fi
+
+  if [[ -n "$d_cf_cur" ]]; then
+    if [[ -n "$d_cf_lat" && "$d_cf_cur" != "$d_cf_lat" ]]; then
+      print_kv "cf" "${C_YELLOW}${d_cf_cur} -> ${d_cf_lat}${C_RESET} — run: ${C_CYAN}oo debian -- npm i -g cf${C_RESET}"
+    elif [[ "$d_npm_ok" == "1" ]]; then
+      print_kv "cf" "${C_GREEN}${d_cf_cur}${C_RESET} (up to date)"
+    else
+      print_kv "cf" "${d_cf_cur} (${C_DIM}update check unavailable${C_RESET})"
+    fi
+  fi
+}
+
 cmd_update() {
   local full=0
   local update_pi=0
@@ -439,6 +624,7 @@ EOF
 
   printf '%s[2/2]%s Running setup.sh %s...\n' "$C_CYAN" "$C_RESET" "${setup_args[*]:-}"
   bash "$REPO_DIR/setup.sh" "${setup_args[@]:+"${setup_args[@]}"}"
+  check_package_updates
 }
 
 cmd_status() {
@@ -480,6 +666,8 @@ cmd_status() {
   local deb_ver=""
   local deb_node=""
   local deb_pi=""
+  local deb_wrangler=""
+  local deb_cf=""
   local ag_skills=""
   local ag_refs=""
   local ag_hihi=""
@@ -707,6 +895,8 @@ cmd_status() {
       printf "DEB=%s\n" "$(cat /etc/debian_version 2>/dev/null || echo unknown)"
       printf "NODE=%s\n" "$(node -v 2>/dev/null || echo missing)"
       printf "PI=%s\n" "$(pi --version 2>/dev/null || echo missing)"
+      printf "WRANGLER=%s\n" "$(command -v wrangler >/dev/null 2>&1 && wrangler --version 2>/dev/null | head -n 1 || echo "")"
+      printf "CF=%s\n" "$(command -v cf >/dev/null 2>&1 && cf --version 2>/dev/null | head -n 1 || echo "")"
       meta="${PI_CODING_AGENT_DIR:-/root/.pi/agent}/.oo-agents-synced"
       if [ -f "$meta" ]; then
         cat "$meta"
@@ -721,6 +911,8 @@ cmd_status() {
       deb_ver="$(awk -F= '/^DEB=/{print $2; exit}' <<< "$deb_out")"
       deb_node="$(awk -F= '/^NODE=/{print $2; exit}' <<< "$deb_out")"
       deb_pi="$(awk -F= '/^PI=/{print $2; exit}' <<< "$deb_out")"
+      deb_wrangler="$(awk -F= '/^WRANGLER=/{print substr($0,10); exit}' <<< "$deb_out")"
+      deb_cf="$(awk -F= '/^CF=/{print substr($0,4); exit}' <<< "$deb_out")"
       ag_skills="$(awk -F= '/^SKILLS=/{print $2; exit}' <<< "$deb_out")"
       ag_refs="$(awk -F= '/^REFS=/{print $2; exit}' <<< "$deb_out")"
       ag_hihi="$(awk -F= '/^HIHI_SHA=/{print $2; exit}' <<< "$deb_out")"
@@ -735,6 +927,12 @@ cmd_status() {
         print_kv "pi" "${C_RED}missing${C_RESET}"
       else
         print_kv "pi" "${C_GREEN}${deb_pi}${C_RESET}"
+      fi
+      if [[ -n "$deb_wrangler" ]]; then
+        print_kv "wrangler" "${C_GREEN}${deb_wrangler}${C_RESET}"
+      fi
+      if [[ -n "$deb_cf" ]]; then
+        print_kv "cf" "${C_GREEN}${deb_cf}${C_RESET}"
       fi
       if [[ -n "$ag_skills" ]]; then
         if [[ "$ag_local" == "1" ]]; then

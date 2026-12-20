@@ -28,6 +28,7 @@ FORCE_FONT=0
 SKIP_KEYS=0
 FORCE_KEYS=0
 SKIP_AGENTS=0
+INSTALL_CF=0
 
 C_RESET=""
 C_BOLD=""
@@ -315,6 +316,43 @@ EOF
   done
 }
 
+prompt_cf_tools() {
+  local missing=()
+  local reply=""
+
+  if [[ "$FAST_DEBIAN" -eq 1 || ! -t 0 ]]; then
+    return 0
+  fi
+
+  # Fast check on Termux host side (zero proot startup) when Debian v5 layout exists.
+  if [[ -d "$DEBIAN_ROOTFS_V5" ]]; then
+    if [[ ! -e "$DEBIAN_ROOTFS_V5/usr/local/bin/wrangler" ]]; then
+      missing+=(wrangler)
+    fi
+    if [[ ! -e "$DEBIAN_ROOTFS_V5/usr/local/bin/cf" ]]; then
+      missing+=(cf)
+    fi
+    if [[ "${#missing[@]}" -eq 0 ]]; then
+      return 0
+    fi
+  else
+    missing=(wrangler cf)
+  fi
+
+  printf 'Install Cloudflare tools (%s)? [y/N] (auto-skip in 10s): ' "${missing[*]}"
+  if ! read -r -t 10 reply; then
+    printf '\n'
+    reply=""
+  fi
+  reply="${reply%$'\r'}"
+  if [[ "$reply" =~ ^[Yy] ]]; then
+    INSTALL_CF=1
+    printf 'Will install %s during Debian setup.\n' "${missing[*]}"
+  else
+    printf 'Skipped %s.\n' "${missing[*]}"
+  fi
+}
+
 main() {
   local packages=()
   local font_args=()
@@ -326,6 +364,7 @@ main() {
   init_colors
   parse_args "$@"
   check_termux
+  prompt_cf_tools
 
   printf '%s%s[1/6]%s Checking Termux packages...\n' "$C_BOLD" "$C_CYAN" "$C_RESET"
   if [[ "$SKIP_PKG" -eq 1 && "$SKIP_UPGRADE" -eq 1 ]] && has_termux_base_cmds; then
@@ -402,7 +441,7 @@ main() {
 
   proot-distro login debian \
     "${proot_args[@]}" \
-    -- env UPDATE_PI="$UPDATE_PI" FAST_DEBIAN="$FAST_DEBIAN" bash /mnt/oo/scripts/debian-setup.sh
+    -- env UPDATE_PI="$UPDATE_PI" FAST_DEBIAN="$FAST_DEBIAN" INSTALL_CF="$INSTALL_CF" bash /mnt/oo/scripts/debian-setup.sh
 
   printf '%s%s[6/6]%s Starting sshd and wake lock...\n' "$C_BOLD" "$C_CYAN" "$C_RESET"
   "$BIN_DIR/oo" start

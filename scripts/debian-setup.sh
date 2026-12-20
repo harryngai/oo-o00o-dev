@@ -106,6 +106,30 @@ install_node_22() {
   fi
 }
 
+maybe_install_cf_tools() {
+  local pkgs=()
+
+  if [[ "${INSTALL_CF:-0}" != "1" ]]; then
+    return 0
+  fi
+
+  if ! command -v wrangler >/dev/null 2>&1; then
+    pkgs+=(wrangler)
+  fi
+  if ! command -v cf >/dev/null 2>&1; then
+    pkgs+=(cf)
+  fi
+  if [[ "${#pkgs[@]}" -eq 0 ]]; then
+    printf 'Cloudflare CLI (cf) and wrangler already installed.\n'
+    return 0
+  fi
+
+  printf 'Installing %s globally...\n' "${pkgs[*]}"
+  if ! npm install -g "${pkgs[@]}"; then
+    printf 'Warning: failed to install %s; continuing setup.\n' "${pkgs[*]}" >&2
+  fi
+}
+
 install_debian_color() {
   if [[ ! -f "$COLOR_SRC" ]]; then
     printf 'Warning: %s not found; skipping colorful bash prompt setup.\n' "$COLOR_SRC" >&2
@@ -182,6 +206,8 @@ main() {
   else
     printf 'pi is already installed (set UPDATE_PI=1 to upgrade).\n'
   fi
+
+  maybe_install_cf_tools
 
   printf '[Debian 4/4] Configuring colorful bash prompt...\n'
   install_debian_color

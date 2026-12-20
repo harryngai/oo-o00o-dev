@@ -41,7 +41,7 @@ Re-running `curl -fsSL https://oo.o00o.dev | bash` on an already installed devic
 - `scripts/install-keys.sh` — Installs or updates the managed `oo` block in `~/.termux/termux.properties` and runs `termux-reload-settings` (preserves unmanaged custom `extra-keys` unless `--force`).
 - `scripts/install-agents.sh` — Fetches public `AGENTS.md`, `skills/`, and `references/` from `harryngai/hihi` (sparse `agents/` checkout) on Termux (without duplicating shared rules inside this repo).
 - `scripts/sync-debian-agents.sh` — Syncs the fetched `AGENTS.md`, `references/`, and `skills/` plus `config/ENVIRONMENT.md` into Debian's `/root/.pi/agent/` without touching `auth.json`, `settings.json`, or `sessions/`. Seeds `AGENTS.local.md` from `config/AGENTS.local.md.example` only if missing, and always appends it to `AGENTS.md` (edit or clear freely). Excludes container-only files (`hihi`'s `ENVIRONMENT.md`, `extensions/local-providers.ts`).
-- `scripts/debian-setup.sh` — Runs inside `proot-distro` Debian: installs base dev packages, Node.js 22 (`>= 22.19.0`, SHA-256 verified official tarball), `@earendil-works/pi-coding-agent`, `config/debian-color.sh`, and synced `hihi` agents when mounted.
+- `scripts/debian-setup.sh` — Runs inside `proot-distro` Debian: installs base dev packages, Node.js 22 (`>= 22.19.0`, SHA-256 verified official tarball), `@earendil-works/pi-coding-agent`, optional `cf`/`wrangler` (10s interactive prompt at startup defaulting to No, skipped during fast `oo update`), `config/debian-color.sh`, and synced `hihi` agents when mounted.
 - `config/tmux.conf` — Minimal `tmux` defaults sourced from `~/.tmux.conf`.
 - `bootstrap/` — Cloudflare Worker serving `scripts/install.sh` when `User-Agent` starts with `curl/` or on `/install.sh`, and a minimal HTML info page for browsers.
 - `tests/test_worker.mjs` — Node tests for the bootstrap Worker routing and headers.
@@ -57,7 +57,7 @@ Re-running `curl -fsSL https://oo.o00o.dev | bash` on an already installed devic
 - `oo keys [--force]` — Installs or updates the `pi`/`tmux` Termux `extra-keys` layout in `~/.termux/termux.properties`.
 - `oo agents [--skip-pull]` — Fetches public `harryngai/hihi` (`agents/`) and syncs `AGENTS.md`, `skills/`, and `references/` into Debian's `/root/.pi/agent/` (appends optional `/root/.pi/agent/AGENTS.local.md` if present, so personal preferences survive updates without a separate repo).
 - `oo jobs [add|list|run|logs|enable|disable|rm|start|stop]` — Schedules recurring (5-field cron) and one-off (`--in`, `--at`, `--once`) `pi --print` jobs (`oo jobs --help` includes cron examples and safety notes).
-- `oo update [--full] [--update-pi] [--force-keys] [--skip-agents]` — Pulls the latest `main` and runs a fast sync (skips repeated `pkg`/apt/font/Node/`pi` downloads and interactive SSH prompts; use `--full` for full setup or `--update-pi` to upgrade `pi`).
+- `oo update [--full] [--update-pi] [--force-keys] [--skip-agents]` — Pulls the latest `main`, runs a fast sync (skips repeated `pkg`/apt/font/Node/`pi` downloads and interactive SSH prompts; use `--full` for full setup or `--update-pi` to upgrade `pi`), and reports available updates for Termux packages, Debian apt, Node.js 22, `pi`, and installed `wrangler`/`cf`.
 - `oo version` (`-v`, `--version`) — Prints the installed `oo` version from `VERSION`.
 
 ### Termux Extra Keys Layout (`oo keys`)
