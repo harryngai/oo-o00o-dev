@@ -23,6 +23,8 @@ WITH_MOSH=0
 UPDATE_PI=0
 SKIP_FONT=0
 FORCE_FONT=0
+SKIP_KEYS=0
+FORCE_KEYS=0
 
 usage() {
   cat <<'EOF'
@@ -34,6 +36,8 @@ Options:
   --update-pi      Upgrade @earendil-works/pi-coding-agent even if already installed
   --skip-font      Skip installing the Termux font (~/.termux/font.ttf)
   --force-font     Replace an existing ~/.termux/font.ttf (creates a backup)
+  --skip-keys      Skip installing pi/tmux Termux shortcut keys
+  --force-keys     Replace an existing unmanaged extra-keys setting (creates a backup)
   -h, --help       Show this help message
 EOF
 }
@@ -46,6 +50,8 @@ parse_args() {
       --update-pi) UPDATE_PI=1 ;;
       --skip-font) SKIP_FONT=1 ;;
       --force-font) FORCE_FONT=1 ;;
+      --skip-keys) SKIP_KEYS=1 ;;
+      --force-keys) FORCE_KEYS=1 ;;
       -h|--help)
         usage
         exit 0
@@ -266,6 +272,7 @@ EOF
 main() {
   local packages=()
   local font_args=()
+  local keys_args=()
   local user_name=""
   local lan_ip=""
 
@@ -287,7 +294,7 @@ main() {
   printf '[2/6] Configuring OpenSSH (port 8022)...\n'
   configure_ssh
 
-  printf '[3/6] Installing Termux font (JetBrainsMonoNL Nerd Font Mono)...\n'
+  printf '[3/6] Installing Termux font and pi/tmux shortcut keys...\n'
   if [[ "$SKIP_FONT" -eq 1 ]]; then
     printf 'Skipped Termux font install (--skip-font).\n'
   else
@@ -296,6 +303,16 @@ main() {
     fi
     if ! bash "$REPO_DIR/scripts/install-font.sh" "${font_args[@]:+"${font_args[@]}"}"; then
       printf 'Warning: Termux font install failed; run "oppo font" later to retry.\n' >&2
+    fi
+  fi
+  if [[ "$SKIP_KEYS" -eq 1 ]]; then
+    printf 'Skipped Termux shortcut keys install (--skip-keys).\n'
+  else
+    if [[ "$FORCE_KEYS" -eq 1 ]]; then
+      keys_args+=(--force)
+    fi
+    if ! bash "$REPO_DIR/scripts/install-keys.sh" "${keys_args[@]:+"${keys_args[@]}"}"; then
+      printf 'Warning: Termux shortcut keys install failed; run "oppo keys" later to retry.\n' >&2
     fi
   fi
 
@@ -336,6 +353,7 @@ Start/attach pi: oppo pi           (alias: oppo-pi)
 Start services:  oppo start        (alias: oppo-start)
 Stop services:   oppo stop         (alias: oppo-stop)
 Termux font:     oppo font         (add --force to replace)
+Extra keys:      oppo keys         (add --force to replace)
 Projects folder: ${PROJECTS_DIR} (mounted at /root/projects in Debian)
 EOF
 
