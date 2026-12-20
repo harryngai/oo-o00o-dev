@@ -57,6 +57,7 @@ Re-running `curl -fsSL https://oo.o00o.dev | bash` on an already installed devic
 - `oo keys [--force]` — Installs or updates the `pi`/`tmux` Termux `extra-keys` layout in `~/.termux/termux.properties`.
 - `oo agents [--skip-pull]` — Fetches public `harryngai/hihi` (`agents/`) and syncs `AGENTS.md`, `skills/`, and `references/` into Debian's `/root/.pi/agent/` (appends optional `/root/.pi/agent/AGENTS.local.md` if present, so personal preferences survive updates without a separate repo).
 - `oo jobs [add|list|run|logs|enable|disable|rm|start|stop]` — Schedules recurring (5-field cron) and one-off (`--in`, `--at`, `--once`) `pi --print` jobs (`oo jobs --help` includes cron examples and safety notes).
+- `oo doctor [--check-only]` — Runs observable background checks (`sshd`, wake lock, battery if `termux-api` exists, jobs runner, readable Phantom Process Killer status, Debian) and walks through the 3 Android UI keep-alive steps.
 - `oo update [--full] [--update-pi] [--force-keys] [--skip-agents]` — Pulls the latest `main`, runs a fast sync (skips repeated `pkg`/apt/font/Node/`pi` downloads and interactive SSH prompts; use `--full` for full setup or `--update-pi` to upgrade `pi`), and reports available updates for Termux packages, Debian apt, Node.js 22, `pi`, and installed `wrangler`/`cf`.
 - `oo version` (`-v`, `--version`) — Prints the installed `oo` version from `VERSION`.
 
@@ -94,10 +95,26 @@ node --test tests/test_worker.mjs
 
 Custom domain routing (`oo.o00o.dev`) is configured in `bootstrap/wrangler.jsonc`. When deploying on Cloudflare, make sure Bot Fight Mode or WAF challenges do not intercept `curl/` requests on `oo.o00o.dev`.
 
-## Android Keep-Alive Notes
+## Android Keep-Alive & Background Guide
 
-- Allow background activity (unrestricted battery usage) for Termux in Android Settings (menu names vary across ColorOS, One UI, HyperOS, etc.).
-- Lock Termux in the Android Recents switcher so the system does not terminate `sshd` or `tmux`.
-- On Android 12+, disable child process restrictions in Developer Options if the Phantom Process Killer stops `proot-distro` or `pi`.
+Complete these one-time settings on each Android device so `sshd`, `tmux`, `proot-distro`, `pi`, and `oo jobs` stay alive in the background:
+
+1. **Battery & background activity**: In Android Settings -> Apps -> Termux -> Battery usage, allow unrestricted background activity and turn off "Pause app activity if unused" (exact wording varies on ColorOS, One UI, HyperOS, etc.).
+2. **Lock Termux in Recents**: Open the Android Recents switcher and lock Termux so RAM cleanup or "Clear all" does not close it.
+3. **Disable Phantom Process Killer (Android 12+)**:
+   - Preferred (no PC needed): enable **Developer options** (tap Build number 7 times in About device), then turn on **Disable child process restrictions**.
+   - Fallback (older Android 12 without that toggle): temporarily enable USB debugging and run these commands from a computer via `adb`, then turn USB/Wireless debugging back **off**:
+
+     ```bash
+     adb shell "/system/bin/device_config set_sync_disabled_for_tests persistent"
+     adb shell "/system/bin/device_config put activity_manager max_phantom_processes 2147483647"
+     adb shell "settings put global settings_enable_monitor_phantom_procs false"
+     ```
+
+4. **Wake lock & power**: `oo start` and `oo pi` acquire `termux-wake-lock` automatically. Keep the device plugged in for long or overnight `oo jobs` schedules.
+5. **Quick health check**: Run `oo doctor` (or `oo doctor --check-only`) in Termux to verify observable background state and walk through the steps above. If Termux previously showed `[Process completed (signal 9)]`, re-check step 3 after any major Android OS update.
+
+## Notes
+
 - Configure `@earendil-works/pi-coding-agent` provider credentials inside Debian (`oo-debian`, then `pi`).
 - Remote access is LAN-only OpenSSH on port `8022` for now; Tailscale can be added later via the Android app if needed outside home Wi-Fi.

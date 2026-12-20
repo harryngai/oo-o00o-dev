@@ -81,6 +81,7 @@ ${C_BOLD}Commands:${C_RESET}
   ${C_CYAN}keys${C_RESET} [--force]   Install or update pi/tmux Termux shortcut keys (extra-keys)
   ${C_CYAN}agents${C_RESET} [opts]    Sync hihi AGENTS.md, skills, and references into Pi (--skip-pull)
   ${C_CYAN}jobs${C_RESET} [cmd]       Manage scheduled pi jobs (cron & --in/--at one-off)
+  ${C_CYAN}doctor${C_RESET} [opts]    Check background health and walk through Android keep-alive steps
   ${C_CYAN}update${C_RESET} [opts]    Pull latest repo and sync configs fast (--full, --update-pi)
   ${C_CYAN}version${C_RESET}          Show oo version (-v, --version)
   ${C_CYAN}help${C_RESET}             Show this help message (-h, --help)
@@ -345,6 +346,157 @@ cmd_agents() {
     exit 1
   fi
   exec bash "$script" "$@"
+}
+
+cmd_doctor() {
+  local check_only=0
+  local ssh_port=""
+  local ssh_pids=""
+  local wl_raw=""
+  local wl_line="${C_YELLOW}unknown${C_RESET} (run ${C_CYAN}oo start${C_RESET} to acquire)"
+  local bat_raw=""
+  local bat_line="${C_YELLOW}unavailable${C_RESET} (termux-api not installed)"
+  local phantom_raw=""
+  local phantom_line="${C_DIM}unknown${C_RESET} (Android blocked reading; verify in step 3)"
+  local jobs_sum=""
+  local j_runner="stopped"
+  local j_enabled="0"
+  local deb_line="${C_RED}not installed${C_RESET}"
+  local _dummy=""
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --check-only) check_only=1 ;;
+      -h|--help)
+        cat <<'EOF'
+Usage: oo doctor [--check-only]
+
+Runs automated background-readiness checks that Termux can actually observe,
+then walks step by step through the Android UI settings Termux cannot read.
+
+Options:
+  --check-only  Print automated checks only without interactive prompts
+  -h, --help    Show this help message
+EOF
+        return 0
+        ;;
+      *)
+        printf '%sError:%s unknown option for doctor: %s\n' "$C_RED" "$C_RESET" "$1" >&2
+        return 2
+        ;;
+    esac
+    shift
+  done
+
+  printf '%s%soo doctor%s %sv%s%s\n\n' "$C_BOLD" "$C_CYAN" "$C_RESET" "$C_DIM" "$(get_version)" "$C_RESET"
+  print_section "Automated Checks"
+
+  ssh_port="$(get_ssh_port)"
+  if command -v pgrep >/dev/null 2>&1; then
+    ssh_pids="$(pgrep -x sshd 2>/dev/null | tr '\n' ' ' || true)"
+    ssh_pids="${ssh_pids% }"
+  fi
+  if [[ -n "$ssh_pids" ]]; then
+    print_kv "sshd" "${C_GREEN}running${C_RESET} (pid ${ssh_pids}, port ${ssh_port})"
+  else
+    print_kv "sshd" "${C_YELLOW}stopped${C_RESET} (run: ${C_CYAN}oo start${C_RESET})"
+  fi
+
+  if [[ -s "$WAKELOCK_STATE" ]]; then
+    wl_raw="$(head -n 1 "$WAKELOCK_STATE")"
+    case "$wl_raw" in
+      on\ *) wl_line="${C_GREEN}${wl_raw}${C_RESET} (tracked)" ;;
+      off\ *) wl_line="${C_YELLOW}${wl_raw}${C_RESET} (tracked)" ;;
+      *) wl_line="${wl_raw} (tracked)" ;;
+    esac
+  fi
+  print_kv "Wake lock" "$wl_line"
+
+  if command -v termux-battery-status >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+    if command -v timeout >/dev/null 2>&1; then
+      bat_raw="$(timeout 3 termux-battery-status 2>/dev/null || true)"
+    else
+      bat_raw="$(termux-battery-status 2>/dev/null || true)"
+    fi
+    if [[ -n "$bat_raw" ]]; then
+      bat_line="$(jq -r '"\(.percentage)% (\(.status), \(.plugged))"' <<< "$bat_raw" 2>/dev/null || printf '%sunavailable%s' "$C_YELLOW" "$C_RESET")"
+    fi
+  fi
+  print_kv "Battery" "$bat_line"
+
+  if command -v python3 >/dev/null 2>&1 && [[ -f "$REPO_DIR/scripts/oo-jobs.py" ]]; then
+    jobs_sum="$(python3 "$REPO_DIR/scripts/oo-jobs.py" summary 2>/dev/null || true)"
+    j_runner="$(awk -F= '/^RUNNER=/{print $2; exit}' <<< "$jobs_sum")"
+    j_enabled="$(awk -F= '/^ENABLED=/{print $2; exit}' <<< "$jobs_sum")"
+    if [[ "$j_runner" == "running" ]]; then
+      print_kv "Jobs runner" "${C_GREEN}running${C_RESET} (${j_enabled:-0} enabled)"
+    else
+      print_kv "Jobs runner" "${C_DIM}stopped${C_RESET} (${j_enabled:-0} enabled)"
+    fi
+  fi
+
+  if command -v settings >/dev/null 2>&1; then
+    if command -v timeout >/dev/null 2>&1; then
+      phantom_raw="$(timeout 2 settings get global settings_enable_monitor_phantom_procs 2>/dev/null | tr -d '[:space:]' || true)"
+    else
+      phantom_raw="$(settings get global settings_enable_monitor_phantom_procs 2>/dev/null | tr -d '[:space:]' || true)"
+    fi
+    case "$phantom_raw" in
+      false|0) phantom_line="${C_GREEN}monitoring disabled${C_RESET}" ;;
+      true|1) phantom_line="${C_YELLOW}monitoring enabled${C_RESET} (see step 3 below)" ;;
+      *) phantom_line="${C_DIM}unknown${C_RESET} (Android blocked reading; verify in step 3)" ;;
+    esac
+  fi
+  print_kv "Phantom procs" "$phantom_line"
+
+  if is_debian_installed; then
+    if [[ -e "$DEBIAN_ROOTFS_V5/usr/local/bin/pi" ]]; then
+      deb_line="${C_GREEN}installed${C_RESET} (pi found)"
+    else
+      deb_line="${C_GREEN}installed${C_RESET}"
+    fi
+  fi
+  print_kv "Debian" "$deb_line"
+
+  if [[ "$check_only" -eq 1 ]]; then
+    return 0
+  fi
+
+  printf '\n'
+  print_section "Manual Android Settings Guide"
+  printf '%sNote:%s Termux cannot verify these system UI toggles without root or ADB.\n\n' "$C_DIM" "$C_RESET"
+
+  printf '%s[1/3] Battery & background activity%s\n' "$C_BOLD" "$C_RESET"
+  printf '  Settings -> Apps -> Termux -> Battery usage\n'
+  printf '  - Allow unrestricted background activity (wording varies on ColorOS, One UI, HyperOS).\n'
+  printf '  - Turn off "Pause app activity if unused".\n'
+  if [[ -t 0 ]]; then
+    printf '  Press Enter when done (or Ctrl+C to stop): '
+    read -r _dummy || true
+  fi
+
+  printf '\n%s[2/3] Lock Termux in Recents%s\n' "$C_BOLD" "$C_RESET"
+  printf '  Open Android Recents switcher -> Termux menu -> Lock.\n'
+  printf '  - Prevents RAM cleanup / "Clear all" from killing sshd, tmux, or pi.\n'
+  if [[ -t 0 ]]; then
+    printf '  Press Enter when done (or Ctrl+C to stop): '
+    read -r _dummy || true
+  fi
+
+  printf '\n%s[3/3] Phantom Process Killer (Android 12+)%s\n' "$C_BOLD" "$C_RESET"
+  printf '  Preferred (no PC): Developer options -> Disable child process restrictions.\n'
+  printf '  (Unlock Developer options by tapping Build number 7 times in About device.)\n'
+  printf '  Fallback (older Android 12 without the toggle, run from PC via adb):\n'
+  printf '    %sadb shell "/system/bin/device_config set_sync_disabled_for_tests persistent"%s\n' "$C_CYAN" "$C_RESET"
+  printf '    %sadb shell "/system/bin/device_config put activity_manager max_phantom_processes 2147483647"%s\n' "$C_CYAN" "$C_RESET"
+  printf '    %sadb shell "settings put global settings_enable_monitor_phantom_procs false"%s\n' "$C_CYAN" "$C_RESET"
+  printf '  Remember to turn USB/Wireless debugging back OFF afterwards.\n'
+  if [[ -t 0 ]]; then
+    printf '  Press Enter to finish: '
+    read -r _dummy || true
+  fi
+
+  printf '\n%sDone.%s Keep the device plugged in for overnight %soo jobs%s schedules.\n' "$C_GREEN" "$C_RESET" "$C_CYAN" "$C_RESET"
 }
 
 cmd_jobs() {
@@ -969,6 +1121,7 @@ main() {
     keys) cmd_keys "$@" ;;
     agents) cmd_agents "$@" ;;
     jobs) cmd_jobs "$@" ;;
+    doctor) cmd_doctor "$@" ;;
     update) cmd_update "$@" ;;
     version|-v|--version) cmd_version ;;
     -h|--help|help)

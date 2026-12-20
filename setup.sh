@@ -472,6 +472,7 @@ Termux font:     ${C_CYAN}oo font${C_RESET}         (add --force to replace)
 Extra keys:      ${C_CYAN}oo keys${C_RESET}         (add --force to replace)
 Agents sync:     ${C_CYAN}oo agents${C_RESET}       (AGENTS.md, skills, references)
 Scheduled jobs:  ${C_CYAN}oo jobs --help${C_RESET}  (cron & --in/--at one-off)
+Keep-alive:      ${C_CYAN}oo doctor${C_RESET}       (step-by-step Android guide)
 Fast update:     ${C_CYAN}oo update${C_RESET}       (add --full or --update-pi)
 Projects folder: ${PROJECTS_DIR} (mounted at /root/projects in Debian)
 EOF
@@ -496,6 +497,7 @@ Android keep-alive checklist:
   3. Keep the phone plugged in for long sessions; on Android 12+, disable child process
      restrictions in Developer Options if the Phantom Process Killer terminates proot/pi.
   4. Configure your pi model/provider credentials inside Debian (run "oo-debian", then "pi").
+  Run "oo doctor" for a step-by-step background check and Android settings guide.
 EOF
 }
 
