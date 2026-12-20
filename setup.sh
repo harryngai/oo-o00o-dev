@@ -1,21 +1,19 @@
 #!/usr/bin/env bash
-# Main Termux setup script for oppo-o00o-dev.
-# Configures OpenSSH (LAN port 8022), tmux, proot-distro Debian,
-# helper commands, and @earendil-works/pi-coding-agent inside Debian.
+# Main Termux setup script for oo (Android Termux remote pi host).
 
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PREFIX_DIR="${PREFIX:-/data/data/com.termux/files/usr}"
 BIN_DIR="$PREFIX_DIR/bin"
-SHARE_DIR="$PREFIX_DIR/share/oppo-o00o-dev"
+SHARE_DIR="$PREFIX_DIR/share/oo"
 SSH_DIR="$HOME/.ssh"
 SSH_CONFIG="$PREFIX_DIR/etc/ssh/sshd_config"
 AUTHORIZED_KEYS="$SSH_DIR/authorized_keys"
 PROJECTS_DIR="$HOME/projects"
-AGENTS_SRC_DIR="${AGENTS_SRC_DIR:-$HOME/.local/share/oppo-o00o-dev/sources}"
+AGENTS_SRC_DIR="${AGENTS_SRC_DIR:-$HOME/.local/share/oo/sources}"
 TMUX_CONF_SRC="$REPO_DIR/config/tmux.conf"
-TMUX_CONF_DEST="$HOME/.config/oppo-o00o-dev/tmux.conf"
+TMUX_CONF_DEST="$HOME/.config/oo/tmux.conf"
 DEBIAN_ROOTFS_V5="$PREFIX_DIR/var/lib/proot-distro/containers/debian/rootfs"
 DEBIAN_ROOTFS_LEGACY="$PREFIX_DIR/var/lib/proot-distro/installed-rootfs/debian"
 
@@ -220,7 +218,7 @@ configure_ssh() {
           { print }
           END {
             print ""
-            print "# Managed by oppo-o00o-dev"
+            print "# Managed by oo"
             print "PasswordAuthentication no"
           }
         ' "$SSH_CONFIG" > "$tmp_cfg"
@@ -239,6 +237,7 @@ configure_ssh() {
 
 install_tmux_config() {
   local source_line="source-file -q \"$TMUX_CONF_DEST\""
+  local tmp_tmux=""
   if [[ ! -f "$TMUX_CONF_SRC" ]]; then
     return 0
   fi
@@ -246,8 +245,90 @@ install_tmux_config() {
   cp "$TMUX_CONF_SRC" "$TMUX_CONF_DEST"
   if [[ ! -f "$HOME/.tmux.conf" ]]; then
     printf '%s\n' "$source_line" > "$HOME/.tmux.conf"
-  elif ! grep -Fq "$TMUX_CONF_DEST" "$HOME/.tmux.conf"; then
-    printf '\n# oppo-o00o-dev\n%s\n' "$source_line" >> "$HOME/.tmux.conf"
+  else
+    # ONE-OFF cleanup for pre-0.6.0 oppo -> oo migration (remove in 0.6.1).
+    if grep -Fq "oppo-o00o-dev" "$HOME/.tmux.conf"; then
+      tmp_tmux="$(mktemp "$HOME/.tmux.conf.XXXXXX")"
+      awk '
+        $0 == "# oppo-o00o-dev" { next }
+        index($0, ".config/oppo-o00o-dev/tmux.conf") > 0 { next }
+        { print }
+      ' "$HOME/.tmux.conf" > "$tmp_tmux"
+      mv -f "$tmp_tmux" "$HOME/.tmux.conf"
+    fi
+    if ! grep -Fq "$TMUX_CONF_DEST" "$HOME/.tmux.conf"; then
+      printf '\n# oo\n%s\n' "$source_line" >> "$HOME/.tmux.conf"
+    fi
+  fi
+}
+
+# ONE-OFF cleanup for pre-0.6.0 oppo -> oo migration (remove in 0.6.1).
+cleanup_legacy_oppo() {
+  local old_bin=""
+  local origin_url=""
+  local old_state="$HOME/.local/state/oppo-o00o-dev"
+  local new_state="$HOME/.local/state/oo"
+  local old_sources="$HOME/.local/share/oppo-o00o-dev/sources"
+  local new_sources="$HOME/.local/share/oo/sources"
+  local old_share="$PREFIX_DIR/share/oppo-o00o-dev"
+  local old_cfg="$HOME/.config/oppo-o00o-dev"
+  local item=""
+
+  for old_bin in oppo oppo-debian oppo-pi oppo-start oppo-stop; do
+    if [[ -f "$BIN_DIR/$old_bin" || -L "$BIN_DIR/$old_bin" ]]; then
+      rm -f -- "$BIN_DIR/$old_bin"
+      printf 'Removed legacy %s/%s.\n' "$BIN_DIR" "$old_bin"
+    fi
+  done
+
+  if command -v tmux >/dev/null 2>&1 && tmux has-session -t oppo-jobs 2>/dev/null; then
+    tmux kill-session -t oppo-jobs >/dev/null 2>&1 || true
+    printf 'Stopped legacy tmux session oppo-jobs.\n'
+  fi
+
+  # Preserve existing state (font label, wake lock, scheduled jobs) when moving to ~/.local/state/oo.
+  if [[ -d "$old_state" ]]; then
+    mkdir -p "$new_state"
+    for item in font wakelock jobs.json jobs.lock logs; do
+      if [[ -e "$old_state/$item" && ! -e "$new_state/$item" ]]; then
+        mv "$old_state/$item" "$new_state/$item"
+      elif [[ -f "$old_state/$item" ]]; then
+        rm -f -- "$old_state/$item"
+      fi
+    done
+    rmdir "$old_state" 2>/dev/null || true
+    printf 'Migrated legacy state from %s to %s.\n' "$old_state" "$new_state"
+  fi
+
+  if [[ -d "$old_sources" && ! -e "$new_sources" ]]; then
+    mkdir -p "$(dirname "$new_sources")"
+    mv "$old_sources" "$new_sources"
+    rmdir "$(dirname "$old_sources")" 2>/dev/null || true
+    printf 'Migrated legacy agent sources to %s.\n' "$new_sources"
+  elif [[ -d "$old_sources" ]]; then
+    rmdir "$old_sources" 2>/dev/null || true
+    rmdir "$(dirname "$old_sources")" 2>/dev/null || true
+  fi
+
+  if [[ -d "$old_share" ]]; then
+    rm -f -- "$old_share/VERSION"
+    rmdir "$old_share" 2>/dev/null || true
+  fi
+
+  if [[ -d "$old_cfg" ]]; then
+    rm -f -- "$old_cfg/tmux.conf"
+    rmdir "$old_cfg" 2>/dev/null || true
+  fi
+
+  # Update origin URL from renamed GitHub repo if this checkout still points to oppo-o00o-dev.
+  if [[ -d "$REPO_DIR/.git" ]]; then
+    origin_url="$(git -C "$REPO_DIR" remote get-url origin 2>/dev/null || true)"
+    case "$origin_url" in
+      *harryngai/oppo-o00o-dev|*harryngai/oppo-o00o-dev.git)
+        git -C "$REPO_DIR" remote set-url origin "https://github.com/harryngai/oo-o00o-dev.git"
+        printf 'Updated git origin URL to harryngai/oo-o00o-dev.\n'
+        ;;
+    esac
   fi
 }
 
@@ -290,28 +371,30 @@ install_helpers() {
   local tmp_bin=""
   mkdir -p "$BIN_DIR" "$SHARE_DIR" "$PROJECTS_DIR"
 
-  if [[ ! -f "$REPO_DIR/bin/oppo" ]]; then
-    printf 'Error: %s/bin/oppo not found.\n' "$REPO_DIR" >&2
+  if [[ ! -f "$REPO_DIR/bin/oo" ]]; then
+    printf 'Error: %s/bin/oo not found.\n' "$REPO_DIR" >&2
     return 1
   fi
-  # Replace atomically so "oppo update" can safely overwrite the running script path.
-  tmp_bin="$(mktemp "$BIN_DIR/.oppo.tmp.XXXXXX")"
-  cp "$REPO_DIR/bin/oppo" "$tmp_bin"
+  # Replace atomically so "oo update" can safely overwrite the running script path.
+  tmp_bin="$(mktemp "$BIN_DIR/.oo.tmp.XXXXXX")"
+  cp "$REPO_DIR/bin/oo" "$tmp_bin"
   chmod 755 "$tmp_bin"
-  mv -f "$tmp_bin" "$BIN_DIR/oppo"
+  mv -f "$tmp_bin" "$BIN_DIR/oo"
 
   if [[ -f "$REPO_DIR/VERSION" ]]; then
     cp "$REPO_DIR/VERSION" "$SHARE_DIR/VERSION"
     chmod 644 "$SHARE_DIR/VERSION"
   fi
+  printf '%s\n' "$REPO_DIR" > "$SHARE_DIR/repo-dir"
+  chmod 644 "$SHARE_DIR/repo-dir"
 
-  # Thin compatibility wrappers delegating to the single "oppo" CLI.
+  # Thin compatibility wrappers delegating to the single "oo" CLI.
   for sub in debian pi start stop; do
-    cat > "$BIN_DIR/oppo-${sub}" <<EOF
+    cat > "$BIN_DIR/oo-${sub}" <<EOF
 #!/usr/bin/env bash
-exec "${BIN_DIR}/oppo" ${sub} "\$@"
+exec "${BIN_DIR}/oo" ${sub} "\$@"
 EOF
-    chmod 755 "$BIN_DIR/oppo-${sub}"
+    chmod 755 "$BIN_DIR/oo-${sub}"
   done
 }
 
@@ -358,7 +441,7 @@ main() {
       font_args+=(--force)
     fi
     if ! bash "$REPO_DIR/scripts/install-font.sh" "${font_args[@]:+"${font_args[@]}"}"; then
-      printf '%sWarning:%s Termux font install failed; run "oppo font" later to retry.\n' "$C_YELLOW" "$C_RESET" >&2
+      printf '%sWarning:%s Termux font install failed; run "oo font" later to retry.\n' "$C_YELLOW" "$C_RESET" >&2
     fi
   fi
   if [[ "$SKIP_KEYS" -eq 1 ]]; then
@@ -368,20 +451,21 @@ main() {
       keys_args+=(--force)
     fi
     if ! bash "$REPO_DIR/scripts/install-keys.sh" "${keys_args[@]:+"${keys_args[@]}"}"; then
-      printf '%sWarning:%s Termux shortcut keys install failed; run "oppo keys" later to retry.\n' "$C_YELLOW" "$C_RESET" >&2
+      printf '%sWarning:%s Termux shortcut keys install failed; run "oo keys" later to retry.\n' "$C_YELLOW" "$C_RESET" >&2
     fi
   fi
 
   printf '%s%s[4/6]%s Installing tmux config and helper commands...\n' "$C_BOLD" "$C_CYAN" "$C_RESET"
   install_tmux_config
   install_helpers
+  cleanup_legacy_oppo
 
   printf '%s%s[5/6]%s Setting up proot-distro Debian, pi, and hihi agents...\n' "$C_BOLD" "$C_CYAN" "$C_RESET"
   if [[ "$SKIP_AGENTS" -eq 1 ]]; then
     printf 'Skipped hihi AGENTS.md/skills sync (--skip-agents).\n'
   else
     if ! bash "$REPO_DIR/scripts/install-agents.sh" --no-sync-debian; then
-      printf '%sWarning:%s could not fetch hihi agent repos; run "oppo agents" later to retry.\n' "$C_YELLOW" "$C_RESET" >&2
+      printf '%sWarning:%s could not fetch hihi agent repos; run "oo agents" later to retry.\n' "$C_YELLOW" "$C_RESET" >&2
     fi
   fi
 
@@ -393,19 +477,19 @@ main() {
 
   proot_args=(
     --shared-tmp
-    --bind "$REPO_DIR:/mnt/oppo-o00o-dev"
+    --bind "$REPO_DIR:/mnt/oo"
     --bind "$PROJECTS_DIR:/root/projects"
   )
   if [[ "$SKIP_AGENTS" -eq 0 && -f "$AGENTS_SRC_DIR/hihi/agents/AGENTS.md" ]]; then
-    proot_args+=(--bind "$AGENTS_SRC_DIR:/mnt/oppo-agents")
+    proot_args+=(--bind "$AGENTS_SRC_DIR:/mnt/oo-agents")
   fi
 
   proot-distro login debian \
     "${proot_args[@]}" \
-    -- env UPDATE_PI="$UPDATE_PI" FAST_DEBIAN="$FAST_DEBIAN" bash /mnt/oppo-o00o-dev/scripts/debian-setup.sh
+    -- env UPDATE_PI="$UPDATE_PI" FAST_DEBIAN="$FAST_DEBIAN" bash /mnt/oo/scripts/debian-setup.sh
 
   printf '%s%s[6/6]%s Starting sshd and wake lock...\n' "$C_BOLD" "$C_CYAN" "$C_RESET"
-  "$BIN_DIR/oppo" start
+  "$BIN_DIR/oo" start
 
   user_name="$(id -un 2>/dev/null || printf '%s' "${USER:-uid-$(id -u)}")"
   lan_ip="$(get_lan_ip || true)"
@@ -415,19 +499,19 @@ main() {
 
   cat <<EOF
 
-${C_BOLD}${C_GREEN}=== Setup complete (oppo v$("$BIN_DIR/oppo" version | awk '{print $2}')) ===${C_RESET}
-Check status:    ${C_CYAN}oppo${C_RESET}              (or: oppo status --fast)
-Check version:   ${C_CYAN}oppo version${C_RESET}      (or: oppo -v)
+${C_BOLD}${C_GREEN}=== Setup complete (oo v$("$BIN_DIR/oo" version | awk '{print $2}')) ===${C_RESET}
+Check status:    ${C_CYAN}oo${C_RESET}              (or: oo status --fast)
+Check version:   ${C_CYAN}oo version${C_RESET}      (or: oo -v)
 SSH (LAN):       ${C_CYAN}ssh -p 8022 ${user_name}@${lan_ip}${C_RESET}
-Enter Debian:    ${C_CYAN}oppo debian${C_RESET}       (alias: oppo-debian)
-Start/attach pi: ${C_CYAN}oppo pi${C_RESET}           (alias: oppo-pi)
-Start services:  ${C_CYAN}oppo start${C_RESET}        (alias: oppo-start)
-Stop services:   ${C_CYAN}oppo stop${C_RESET}         (alias: oppo-stop)
-Termux font:     ${C_CYAN}oppo font${C_RESET}         (add --force to replace)
-Extra keys:      ${C_CYAN}oppo keys${C_RESET}         (add --force to replace)
-Agents sync:     ${C_CYAN}oppo agents${C_RESET}       (AGENTS.md, skills, references)
-Scheduled jobs:  ${C_CYAN}oppo jobs --help${C_RESET}  (cron & --in/--at one-off)
-Fast update:     ${C_CYAN}oppo update${C_RESET}       (add --full or --update-pi)
+Enter Debian:    ${C_CYAN}oo debian${C_RESET}       (alias: oo-debian)
+Start/attach pi: ${C_CYAN}oo pi${C_RESET}           (alias: oo-pi)
+Start services:  ${C_CYAN}oo start${C_RESET}        (alias: oo-start)
+Stop services:   ${C_CYAN}oo stop${C_RESET}         (alias: oo-stop)
+Termux font:     ${C_CYAN}oo font${C_RESET}         (add --force to replace)
+Extra keys:      ${C_CYAN}oo keys${C_RESET}         (add --force to replace)
+Agents sync:     ${C_CYAN}oo agents${C_RESET}       (AGENTS.md, skills, references)
+Scheduled jobs:  ${C_CYAN}oo jobs --help${C_RESET}  (cron & --in/--at one-off)
+Fast update:     ${C_CYAN}oo update${C_RESET}       (add --full or --update-pi)
 Projects folder: ${PROJECTS_DIR} (mounted at /root/projects in Debian)
 EOF
 
@@ -444,12 +528,13 @@ EOF
 
   cat <<'EOF'
 
-Oppo / ColorOS keep-alive checklist:
-  1. Settings -> Apps -> Termux -> Battery usage: allow background activity (unrestricted).
-  2. Lock Termux in the Android Recents switcher so ColorOS does not kill it.
+Android keep-alive checklist:
+  1. Settings -> Apps -> Termux -> Battery usage: allow background activity (unrestricted;
+     menu wording varies on ColorOS, One UI, HyperOS, etc.).
+  2. Lock Termux in the Android Recents switcher so the OS does not kill it.
   3. Keep the phone plugged in for long sessions; on Android 12+, disable child process
      restrictions in Developer Options if the Phantom Process Killer terminates proot/pi.
-  4. Configure your pi model/provider credentials inside Debian (run "oppo-debian", then "pi").
+  4. Configure your pi model/provider credentials inside Debian (run "oo-debian", then "pi").
 EOF
 }
 

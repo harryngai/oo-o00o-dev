@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Public bootstrap script for oppo-o00o-dev (contains no secrets).
+# Public bootstrap script for oo-o00o-dev (contains no secrets).
 # Usage on Android Termux:
-#   curl -fsSL https://oppo.o00o.dev | bash
+#   curl -fsSL https://oo.o00o.dev | bash
 # Or download first and run directly:
-#   curl -fsSL https://oppo.o00o.dev/install.sh -o install.sh && bash install.sh
+#   curl -fsSL https://oo.o00o.dev/install.sh -o install.sh && bash install.sh
 
 main() {
   set -euo pipefail
 
-  local repo_slug="harryngai/oppo-o00o-dev"
-  local repo_dir="${OPPO_DIR:-$HOME/oppo-o00o-dev}"
+  local repo_slug="harryngai/oo-o00o-dev"
+  local repo_dir="${OO_DIR:-$HOME/oo-o00o-dev}"
   local prefix="${PREFIX:-/data/data/com.termux/files/usr}"
   local use_tty=0
   local status_out=""
@@ -42,7 +42,7 @@ main() {
   fi
 
   if [[ -z "$repo_dir" || "$repo_dir" == "/" ]]; then
-    printf '%sError:%s invalid OPPO_DIR value: %s\n' "$c_red" "$c_reset" "$repo_dir" >&2
+    printf '%sError:%s invalid OO_DIR value: %s\n' "$c_red" "$c_reset" "$repo_dir" >&2
     return 1
   fi
 
@@ -55,11 +55,11 @@ main() {
   else
     printf '%sError:%s no interactive terminal available.\n' "$c_red" "$c_reset" >&2
     printf 'Run this instead:\n' >&2
-    printf '  %scurl -fsSL https://oppo.o00o.dev/install.sh -o install.sh && bash install.sh%s\n' "$c_cyan" "$c_reset" >&2
+    printf '  %scurl -fsSL https://oo.o00o.dev/install.sh -o install.sh && bash install.sh%s\n' "$c_cyan" "$c_reset" >&2
     return 1
   fi
 
-  printf '%s%s== oppo-o00o-dev Termux installer ==%s\n\n' "$c_bold" "$c_cyan" "$c_reset"
+  printf '%s%s== oo-o00o-dev Termux installer ==%s\n\n' "$c_bold" "$c_cyan" "$c_reset"
 
   printf '%s%s[1/4]%s Updating Termux packages and installing openssl, git, gh...\n' "$c_bold" "$c_cyan" "$c_reset"
   DEBIAN_FRONTEND=noninteractive pkg update -y </dev/null

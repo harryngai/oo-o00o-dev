@@ -6,7 +6,7 @@
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-AGENTS_SRC_DIR="${AGENTS_SRC_DIR:-$HOME/.local/share/oppo-o00o-dev/sources}"
+AGENTS_SRC_DIR="${AGENTS_SRC_DIR:-$HOME/.local/share/oo/sources}"
 HIHI_SLUG="harryngai/hihi"
 PRIV_SLUG="harryngai/hihi-sh-agents-private"
 HIHI_DIR="$AGENTS_SRC_DIR/hihi"
@@ -119,7 +119,7 @@ main() {
 
   if [[ ! -f "$HIHI_DIR/agents/AGENTS.md" ]]; then
     printf 'Error: shared AGENTS.md not found at %s/agents/AGENTS.md.\n' "$HIHI_DIR" >&2
-    printf 'Ensure gh is signed in with access to %s and re-run "oppo agents".\n' "$HIHI_SLUG" >&2
+    printf 'Ensure gh is signed in with access to %s and re-run "oo agents".\n' "$HIHI_SLUG" >&2
     return 1
   fi
 
@@ -138,9 +138,9 @@ EOF
   if [[ "$SYNC_DEBIAN" -eq 1 ]]; then
     proot-distro login debian \
       --shared-tmp \
-      --bind "$REPO_DIR:/mnt/oppo-o00o-dev" \
-      --bind "$AGENTS_SRC_DIR:/mnt/oppo-agents" \
-      -- bash /mnt/oppo-o00o-dev/scripts/sync-debian-agents.sh /mnt/oppo-agents
+      --bind "$REPO_DIR:/mnt/oo" \
+      --bind "$AGENTS_SRC_DIR:/mnt/oo-agents" \
+      -- bash /mnt/oo/scripts/sync-debian-agents.sh /mnt/oo-agents
   fi
 }
 

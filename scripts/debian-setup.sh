@@ -9,7 +9,7 @@ MIN_NODE_MINOR=19
 PI_PACKAGE="@earendil-works/pi-coding-agent"
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COLOR_SRC="$REPO_DIR/config/debian-color.sh"
-COLOR_DEST="/etc/profile.d/oppo-color.sh"
+COLOR_DEST="/etc/profile.d/oo-color.sh"
 BASHRC="/root/.bashrc"
 TMP_DIR=""
 
@@ -107,6 +107,22 @@ install_node_22() {
 }
 
 install_debian_color() {
+  local tmp_rc=""
+  # ONE-OFF cleanup for pre-0.6.0 oppo -> oo migration (remove in 0.6.1).
+  rm -f -- /etc/profile.d/oppo-color.sh "${PI_CODING_AGENT_DIR:-/root/.pi/agent}/.oppo-agents-synced"
+  if [[ -f "$BASHRC" ]] && grep -Fq "oppo-color.sh" "$BASHRC"; then
+    tmp_rc="$(mktemp)"
+    awk '
+      $0 == "# oppo-o00o-dev" { next }
+      index($0, "/etc/profile.d/oppo-color.sh") > 0 { skip_if = 1; next }
+      skip_if && /^[[:space:]]*\.[[:space:]]+\/etc\/profile\.d\/oppo-color\.sh/ { next }
+      skip_if && $0 == "fi" { skip_if = 0; next }
+      { print }
+    ' "$BASHRC" > "$tmp_rc"
+    cp "$tmp_rc" "$BASHRC"
+    rm -f -- "$tmp_rc"
+  fi
+
   if [[ ! -f "$COLOR_SRC" ]]; then
     printf 'Warning: %s not found; skipping colorful bash prompt setup.\n' "$COLOR_SRC" >&2
     return 0
@@ -119,9 +135,9 @@ install_debian_color() {
   if ! grep -Fq "$COLOR_DEST" "$BASHRC"; then
     cat >> "$BASHRC" <<'EOF'
 
-# oppo-o00o-dev
-if [ -f /etc/profile.d/oppo-color.sh ]; then
-  . /etc/profile.d/oppo-color.sh
+# oo
+if [ -f /etc/profile.d/oo-color.sh ]; then
+  . /etc/profile.d/oo-color.sh
 fi
 EOF
   fi
@@ -186,9 +202,9 @@ main() {
   printf '[Debian 4/4] Configuring colorful bash prompt...\n'
   install_debian_color
 
-  if [[ -f /mnt/oppo-agents/hihi/agents/AGENTS.md && -f "$REPO_DIR/scripts/sync-debian-agents.sh" ]]; then
+  if [[ -f /mnt/oo-agents/hihi/agents/AGENTS.md && -f "$REPO_DIR/scripts/sync-debian-agents.sh" ]]; then
     printf 'Syncing hihi AGENTS.md, skills, and references into Pi agent dir...\n'
-    bash "$REPO_DIR/scripts/sync-debian-agents.sh" /mnt/oppo-agents
+    bash "$REPO_DIR/scripts/sync-debian-agents.sh" /mnt/oo-agents
   fi
 
   mkdir -p /root/projects

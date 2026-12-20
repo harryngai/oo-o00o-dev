@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Lightweight scheduler for recurring (5-field cron) and one-off `pi --print` jobs.
 
-Runs on Android Termux inside a single detached tmux session (`oppo-jobs`),
+Runs on Android Termux inside a single detached tmux session (`oo-jobs`),
 invoking `proot-distro login debian` only when a job is actually due.
 Uses only the Python standard library.
 """
@@ -29,9 +29,9 @@ from typing import Any
 
 DEFAULT_TIMEOUT = "30m"
 MAX_PROMPT_BYTES = 256 * 1024
-SESSION_NAME = "oppo-jobs"
+SESSION_NAME = "oo-jobs"
 
-STATE_DIR = Path(os.environ.get("OPPO_STATE_DIR", str(Path.home() / ".local/state/oppo-o00o-dev")))
+STATE_DIR = Path(os.environ.get("OO_STATE_DIR", str(Path.home() / ".local/state/oo")))
 STORE_FILE = STATE_DIR / "jobs.json"
 LOCK_FILE = STATE_DIR / "jobs.lock"
 LOGS_DIR = STATE_DIR / "logs"
@@ -50,12 +50,12 @@ Cron format (5 fields, local time):
   * * * * *
 
 Examples:
-  oppo jobs add "0 3 * * *" ./prompt.md                       # Daily at 03:00
-  oppo jobs add "0 9 * * 1-5" "Summarize repo status"         # Weekdays at 09:00
-  oppo jobs add "*/30 * * * *" ./check.md --dir ~/projects/a  # Every 30 minutes
-  oppo jobs add --in 30m "Run test summary"                   # Once in 30 minutes
-  oppo jobs add --at 23:30 ./nightly.md                       # Once at 23:30 (or tomorrow)
-  oppo jobs add --once "30 9 25 12 *" "Holiday check"         # Once via cron
+  oo jobs add "0 3 * * *" ./prompt.md                       # Daily at 03:00
+  oo jobs add "0 9 * * 1-5" "Summarize repo status"         # Weekdays at 09:00
+  oo jobs add "*/30 * * * *" ./check.md --dir ~/projects/a  # Every 30 minutes
+  oo jobs add --in 30m "Run test summary"                   # Once in 30 minutes
+  oo jobs add --at 23:30 ./nightly.md                       # Once at 23:30 (or tomorrow)
+  oo jobs add --once "30 9 25 12 *" "Holiday check"         # Once via cron
 
 Note: Unattended `pi --print` runs with tool access inside the job's working directory.
 Keep scheduled prompts scoped appropriately and prefer plugged-in power + wake lock
@@ -640,10 +640,10 @@ def cmd_list(_args: argparse.Namespace) -> int:
     jobs = data["jobs"]
     running = runner_is_running()
     r_text = c("running", "32") if running else c("stopped", "33")
-    print(f"{c('oppo jobs', '1;36')}  runner: {r_text} ({len(jobs)} total)\n")
+    print(f"{c('oo jobs', '1;36')}  runner: {r_text} ({len(jobs)} total)\n")
 
     if not jobs:
-        print("  No jobs scheduled. Run: oppo jobs --help")
+        print("  No jobs scheduled. Run: oo jobs --help")
         return 0
 
     now = dt.datetime.now()
@@ -864,7 +864,7 @@ def cmd_runner(_args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="oppo jobs",
+        prog="oo jobs",
         description="Schedule recurring (5-field cron) and one-off `pi --print` jobs.",
         epilog=CRON_HELP,
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -903,8 +903,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_rm = sub.add_parser("rm", help="Remove a job")
     p_rm.add_argument("id")
 
-    sub.add_parser("start", help="Start the background tmux scheduler (oppo-jobs)")
-    sub.add_parser("stop", help="Stop the background tmux scheduler (oppo-jobs)")
+    sub.add_parser("start", help="Start the background tmux scheduler (oo-jobs)")
+    sub.add_parser("stop", help="Stop the background tmux scheduler (oo-jobs)")
     sub.add_parser("runner", help=argparse.SUPPRESS)
     sub.add_parser("summary", help=argparse.SUPPRESS)
     return parser

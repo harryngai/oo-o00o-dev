@@ -1,5 +1,5 @@
-# Colorful interactive bash prompt and CLI defaults for oppo-o00o-dev (Debian).
-# Installed to /etc/profile.d/oppo-color.sh and sourced from /root/.bashrc.
+# Colorful interactive bash prompt and CLI defaults for oo (Debian).
+# Installed to /etc/profile.d/oo-color.sh and sourced from /root/.bashrc.
 
 case "$-" in
   *i*) ;;
@@ -26,7 +26,7 @@ alias diff='diff --color=auto'
 
 export GCC_COLORS='error=01;31:warning=01;35:note=01;36:caret=01;32:locus=01:quote=01'
 
-__oppo_prompt() {
+__oo_prompt() {
   local exit_code="$?"
   local branch=""
   local reset='\[\e[0m\]'
@@ -49,11 +49,11 @@ __oppo_prompt() {
     fi
   fi
 
-  PS1="${bold_cyan}oppo-debian${reset}${dim}:${reset}${bold_blue}\w${reset}${branch} ${arrow_color}\$${reset} "
+  PS1="${bold_cyan}oo-debian${reset}${dim}:${reset}${bold_blue}\w${reset}${branch} ${arrow_color}\$${reset} "
 }
 
 case "${PROMPT_COMMAND:-}" in
-  *__oppo_prompt*) ;;
-  "") PROMPT_COMMAND="__oppo_prompt" ;;
-  *) PROMPT_COMMAND="__oppo_prompt;${PROMPT_COMMAND}" ;;
+  *__oo_prompt*) ;;
+  "") PROMPT_COMMAND="__oo_prompt" ;;
+  *) PROMPT_COMMAND="__oo_prompt;${PROMPT_COMMAND}" ;;
 esac

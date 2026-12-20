@@ -1,5 +1,5 @@
 {
-  "name": "oppo-o00o-dev-bootstrap",
+  "name": "oo-bootstrap",
   "main": "src/index.ts",
   "compatibility_date": "2025-01-01",
   "assets": {
@@ -14,6 +14,6 @@
     }
   ],
   "routes": [
-    { "pattern": "oppo.o00o.dev", "custom_domain": true }
+    { "pattern": "oo.o00o.dev", "custom_domain": true }
   ]
 }

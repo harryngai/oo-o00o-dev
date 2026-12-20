@@ -1,19 +1,19 @@
-# oppo-o00o-dev
+# oo-o00o-dev
 
-Termux setup for an Oppo Android device running `proot-distro` Debian as a local-LAN remote `@earendil-works/pi-coding-agent` development host.
+Termux setup for an Android device running `proot-distro` Debian as a local-LAN remote `@earendil-works/pi-coding-agent` development host. Managed via the `oo` CLI.
 
 ## Quick Install (on Termux)
 
 Install Termux from F-Droid or GitHub Releases, then run:
 
 ```bash
-curl -fsSL https://oppo.o00o.dev | bash
+curl -fsSL https://oo.o00o.dev | bash
 ```
 
 Prefer inspecting or running without a pipe:
 
 ```bash
-curl -fsSL https://oppo.o00o.dev/install.sh -o install.sh && bash install.sh
+curl -fsSL https://oo.o00o.dev/install.sh -o install.sh && bash install.sh
 ```
 
 Or without the bootstrap Worker:
@@ -21,24 +21,24 @@ Or without the bootstrap Worker:
 ```bash
 pkg update -y && pkg install -y ca-certificates git gh
 gh auth login --hostname github.com --git-protocol https --web
-gh repo clone harryngai/oppo-o00o-dev ~/oppo-o00o-dev
-bash ~/oppo-o00o-dev/setup.sh
+gh repo clone harryngai/oo-o00o-dev ~/oo-o00o-dev
+bash ~/oo-o00o-dev/setup.sh
 ```
 
-Re-running `curl -fsSL https://oppo.o00o.dev | bash` on an already installed device pulls the latest `main` (when the checkout is clean) and re-runs `setup.sh` to update `oppo`, `VERSION`, Termux helpers, and the Debian shell configuration without overwriting existing SSH keys or custom fonts.
+Re-running `curl -fsSL https://oo.o00o.dev | bash` on an already installed device pulls the latest `main` (when the checkout is clean) and re-runs `setup.sh` to update `oo`, `VERSION`, Termux helpers, and the Debian shell configuration without overwriting existing SSH keys or custom fonts.
 
 ## Layout
 
-- `VERSION` — Single source of truth for the `oppo` CLI version.
+- `VERSION` — Single source of truth for the `oo` CLI version.
 - `scripts/install.sh` — Public, secret-free Termux bootstrap script (single source of truth served by the Worker). Verifies Termux, upgrades Termux packages and `openssl`, installs `git`/`gh`, prompts `gh auth login --web`, clones or pulls this private repo, and invokes `setup.sh`.
-- `setup.sh` — Idempotent Termux setup: installs `openssh` (port `8022`), `tmux`, `proot-distro`, `xz-utils`, `python`, optional `mosh` (`--with-mosh`), Termux font (`JetBrainsMonoNL Nerd Font Mono v3.5.1`), the `oppo` CLI plus `oppo-*` wrappers, and runs Debian provisioning.
-- `bin/oppo` — Unified colorful CLI (respects `NO_COLOR` and TTY detection) for checking full status (`oppo` / `oppo status`), printing the version (`oppo version`), and managing `start`, `stop`, `debian`, `pi`, `font`, `keys`, `agents`, `jobs`, and `update`.
-- `scripts/oppo-jobs.py` — Stdlib-only Python scheduler for recurring (5-field cron) and one-off (`--in`, `--at`, `--once`) `pi --print` jobs inside a detached `tmux` session (`oppo-jobs`).
+- `setup.sh` — Idempotent Termux setup: installs `openssh` (port `8022`), `tmux`, `proot-distro`, `xz-utils`, `python`, optional `mosh` (`--with-mosh`), Termux font (`JetBrainsMonoNL Nerd Font Mono v3.5.1`), the `oo` CLI plus `oo-*` wrappers, and runs Debian provisioning.
+- `bin/oo` — Unified colorful CLI (respects `NO_COLOR` and TTY detection) for checking full status (`oo` / `oo status`), printing the version (`oo version`), and managing `start`, `stop`, `debian`, `pi`, `font`, `keys`, `agents`, `jobs`, and `update`.
+- `scripts/oo-jobs.py` — Stdlib-only Python scheduler for recurring (5-field cron) and one-off (`--in`, `--at`, `--once`) `pi --print` jobs inside a detached `tmux` session (`oo-jobs`).
 - `config/debian-color.sh` — Colorful interactive bash prompt (with git branch and exit-code indicator) and `--color=auto` aliases for `proot-distro` Debian.
 - `config/ENVIRONMENT.md` — Device-agnostic runtime notes for Android Termux + `proot-distro` Debian, synced into `/root/.pi/agent/ENVIRONMENT.md` (replaces the container-only `hihi` `ENVIRONMENT.md`).
 - `config/termux.properties` — Managed 2×7 Termux `extra-keys` shortcut layout tailored for `pi`, `tmux`, and shell work (with swipe-up popups, `bell-character = ignore`, and `terminal-transcript-rows = 10000`).
-- `scripts/install-font.sh` — Downloads and SHA-256-verifies `JetBrainsMonoNLNerdFontMono-Regular.ttf` (`nerd-fonts v3.5.1`) into `~/.termux/font.ttf` and runs `termux-reload-settings` to fix Oppo/ColorOS Termux's default font.
-- `scripts/install-keys.sh` — Installs or updates the managed `oppo-o00o-dev` block in `~/.termux/termux.properties` and runs `termux-reload-settings` (preserves unmanaged custom `extra-keys` unless `--force`).
+- `scripts/install-font.sh` — Downloads and SHA-256-verifies `JetBrainsMonoNLNerdFontMono-Regular.ttf` (`nerd-fonts v3.5.1`) into `~/.termux/font.ttf` and runs `termux-reload-settings` to replace Android Termux's default font.
+- `scripts/install-keys.sh` — Installs or updates the managed `oo` block in `~/.termux/termux.properties` and runs `termux-reload-settings` (preserves unmanaged custom `extra-keys` unless `--force`).
 - `scripts/install-agents.sh` — Fetches authoritative `AGENTS.md`, `skills/`, and `references/` from `harryngai/hihi` (sparse `agents/` checkout) and `harryngai/hihi-sh-agents-private` on Termux using `gh auth` (without duplicating shared rules inside this repo).
 - `scripts/sync-debian-agents.sh` — Layers the fetched `AGENTS.md`, `references/`, and `skills/` plus `config/ENVIRONMENT.md` into Debian's `/root/.pi/agent/` without touching `auth.json`, `settings.json`, or `sessions/`. Excludes container-only files (`hihi`'s `ENVIRONMENT.md`, `extensions/local-providers.ts`).
 - `scripts/debian-setup.sh` — Runs inside `proot-distro` Debian: installs base dev packages, Node.js 22 (`>= 22.19.0`, SHA-256 verified official tarball), `@earendil-works/pi-coding-agent`, `config/debian-color.sh`, and synced `hihi` agents when mounted.
@@ -48,19 +48,19 @@ Re-running `curl -fsSL https://oppo.o00o.dev | bash` on an already installed dev
 
 ## Commands (in Termux)
 
-- `oppo` / `oppo status` — Shows device/Termux info, battery (when `termux-api` is installed), tracked wake lock, storage, memory, Termux font, Wi-Fi IP, Internet IP, `sshd` state/port/keys/PasswordAuth, `mosh`, `tmux` sessions, repo/projects status, and Debian `node`/`pi` versions (add `--fast` to skip the Internet IP and Debian probes).
-- `oppo start` (`oppo-start`) — Acquires `termux-wake-lock`, starts `sshd` on port `8022`, and prints the LAN SSH command.
-- `oppo stop` (`oppo-stop`) — Stops `sshd` and releases the wake lock.
-- `oppo debian` (`oppo-debian`) — Opens a shell inside `proot-distro` Debian with `~/projects` mounted at `/root/projects`.
-- `oppo pi` (`oppo-pi`) — Acquires wake lock and creates/attaches the `pi` `tmux` session running `pi` inside Debian.
-- `oppo font [--force]` — Installs or replaces `~/.termux/font.ttf` (`JetBrainsMonoNL Nerd Font Mono v3.5.1`).
-- `oppo keys [--force]` — Installs or updates the `pi`/`tmux` Termux `extra-keys` layout in `~/.termux/termux.properties`.
-- `oppo agents [--skip-pull]` — Fetches `harryngai/hihi` (`agents/`) and `harryngai/hihi-sh-agents-private`, then syncs `AGENTS.md`, `skills/`, and `references/` into Debian's `/root/.pi/agent/`.
-- `oppo jobs [add|list|run|logs|enable|disable|rm|start|stop]` — Schedules recurring (5-field cron) and one-off (`--in`, `--at`, `--once`) `pi --print` jobs (`oppo jobs --help` includes cron examples and safety notes).
-- `oppo update [--full] [--update-pi] [--force-keys] [--skip-agents]` — Pulls the latest `main` and runs a fast sync (skips repeated `pkg`/apt/font/Node/`pi` downloads and interactive SSH prompts; use `--full` for full setup or `--update-pi` to upgrade `pi`).
-- `oppo version` (`-v`, `--version`) — Prints the installed `oppo` version from `VERSION`.
+- `oo` / `oo status` — Shows device/Termux info, battery (when `termux-api` is installed), tracked wake lock, storage, memory, Termux font, Wi-Fi IP, Internet IP, `sshd` state/port/keys/PasswordAuth, `mosh`, `tmux` sessions, jobs runner, repo/projects status, and Debian `node`/`pi` versions (add `--fast` to skip the Internet IP and Debian probes).
+- `oo start` (`oo-start`) — Acquires `termux-wake-lock`, starts `sshd` on port `8022` (and `oo-jobs` if enabled jobs exist), and prints the LAN SSH command.
+- `oo stop` (`oo-stop`) — Stops `sshd` and `oo-jobs`, and releases the wake lock.
+- `oo debian` (`oo-debian`) — Opens a shell inside `proot-distro` Debian with `~/projects` mounted at `/root/projects`.
+- `oo pi` (`oo-pi`) — Acquires wake lock and creates/attaches the `pi` `tmux` session running `pi` inside Debian.
+- `oo font [--force]` — Installs or replaces `~/.termux/font.ttf` (`JetBrainsMonoNL Nerd Font Mono v3.5.1`).
+- `oo keys [--force]` — Installs or updates the `pi`/`tmux` Termux `extra-keys` layout in `~/.termux/termux.properties`.
+- `oo agents [--skip-pull]` — Fetches `harryngai/hihi` (`agents/`) and `harryngai/hihi-sh-agents-private`, then syncs `AGENTS.md`, `skills/`, and `references/` into Debian's `/root/.pi/agent/`.
+- `oo jobs [add|list|run|logs|enable|disable|rm|start|stop]` — Schedules recurring (5-field cron) and one-off (`--in`, `--at`, `--once`) `pi --print` jobs (`oo jobs --help` includes cron examples and safety notes).
+- `oo update [--full] [--update-pi] [--force-keys] [--skip-agents]` — Pulls the latest `main` and runs a fast sync (skips repeated `pkg`/apt/font/Node/`pi` downloads and interactive SSH prompts; use `--full` for full setup or `--update-pi` to upgrade `pi`).
+- `oo version` (`-v`, `--version`) — Prints the installed `oo` version from `VERSION`.
 
-### Termux Extra Keys Layout (`oppo keys`)
+### Termux Extra Keys Layout (`oo keys`)
 
 Swipe up on a button for the popup action:
 
@@ -74,14 +74,14 @@ Swipe up on a button for the popup action:
 ## `setup.sh` Options
 
 ```bash
-bash ~/oppo-o00o-dev/setup.sh --skip-upgrade
-bash ~/oppo-o00o-dev/setup.sh --with-mosh
-bash ~/oppo-o00o-dev/setup.sh --update-pi
-bash ~/oppo-o00o-dev/setup.sh --skip-font
-bash ~/oppo-o00o-dev/setup.sh --force-font
-bash ~/oppo-o00o-dev/setup.sh --skip-keys
-bash ~/oppo-o00o-dev/setup.sh --force-keys
-bash ~/oppo-o00o-dev/setup.sh --skip-agents
+bash ~/oo-o00o-dev/setup.sh --skip-upgrade
+bash ~/oo-o00o-dev/setup.sh --with-mosh
+bash ~/oo-o00o-dev/setup.sh --update-pi
+bash ~/oo-o00o-dev/setup.sh --skip-font
+bash ~/oo-o00o-dev/setup.sh --force-font
+bash ~/oo-o00o-dev/setup.sh --skip-keys
+bash ~/oo-o00o-dev/setup.sh --force-keys
+bash ~/oo-o00o-dev/setup.sh --skip-agents
 ```
 
 ## Bootstrap Worker (`bootstrap/`)
@@ -92,12 +92,12 @@ The Worker does **not** proxy this private repository and contains no secrets. I
 node --test tests/test_worker.mjs
 ```
 
-Custom domain routing (`oppo.o00o.dev`) is configured in `bootstrap/wrangler.jsonc`. When deploying on Cloudflare, make sure Bot Fight Mode or WAF challenges do not intercept `curl/` requests on `oppo.o00o.dev`.
+Custom domain routing (`oo.o00o.dev`) is configured in `bootstrap/wrangler.jsonc`. When deploying on Cloudflare, make sure Bot Fight Mode or WAF challenges do not intercept `curl/` requests on `oo.o00o.dev`.
 
-## Oppo / ColorOS Notes
+## Android Keep-Alive Notes
 
-- Allow background activity (unrestricted battery usage) for Termux in ColorOS Settings.
+- Allow background activity (unrestricted battery usage) for Termux in Android Settings (menu names vary across ColorOS, One UI, HyperOS, etc.).
 - Lock Termux in the Android Recents switcher so the system does not terminate `sshd` or `tmux`.
 - On Android 12+, disable child process restrictions in Developer Options if the Phantom Process Killer stops `proot-distro` or `pi`.
-- Configure `@earendil-works/pi-coding-agent` provider credentials inside Debian (`oppo-debian`, then `pi`).
+- Configure `@earendil-works/pi-coding-agent` provider credentials inside Debian (`oo-debian`, then `pi`).
 - Remote access is LAN-only OpenSSH on port `8022` for now; Tailscale can be added later via the Android app if needed outside home Wi-Fi.

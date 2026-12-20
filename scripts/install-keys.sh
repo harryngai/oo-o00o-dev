@@ -8,8 +8,8 @@ REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROPS_SRC="$REPO_DIR/config/termux.properties"
 TERMUX_CONF_DIR="$HOME/.termux"
 PROPS_DEST="$TERMUX_CONF_DIR/termux.properties"
-MARKER_BEGIN="# >>> oppo-o00o-dev >>>"
-MARKER_END="# <<< oppo-o00o-dev <<<"
+MARKER_BEGIN="# >>> oo >>>"
+MARKER_END="# <<< oo <<<"
 
 FORCE=0
 TMP_FILE=""
@@ -90,6 +90,24 @@ main() {
     chmod 644 "$TMP_FILE"
     mv -f "$TMP_FILE" "$PROPS_DEST"
     TMP_FILE=""
+  elif grep -Fq "# >>> oppo-o00o-dev >>>" "$PROPS_DEST" && grep -Fq "# <<< oppo-o00o-dev <<<" "$PROPS_DEST"; then
+    TMP_FILE="$(mktemp "$TERMUX_CONF_DIR/.termux.properties.XXXXXX")"
+    awk -v begin="# >>> oppo-o00o-dev >>>" -v end="# <<< oppo-o00o-dev <<<" -v src="$PROPS_SRC" '
+      $0 == begin {
+        while ((getline line < src) > 0) print line
+        close(src)
+        in_block = 1
+        next
+      }
+      $0 == end {
+        in_block = 0
+        next
+      }
+      !in_block { print }
+    ' "$PROPS_DEST" > "$TMP_FILE"
+    chmod 644 "$TMP_FILE"
+    mv -f "$TMP_FILE" "$PROPS_DEST"
+    TMP_FILE=""
   elif grep -Eq '^[[:space:]]*extra-keys[[:space:]]*=' "$PROPS_DEST" && [[ "$FORCE" -eq 0 ]]; then
     printf 'Custom extra-keys already set in %s (use --force to replace).\n' "$PROPS_DEST"
     return 0
@@ -100,7 +118,7 @@ main() {
     TMP_FILE="$(mktemp "$TERMUX_CONF_DIR/.termux.properties.XXXXXX")"
     awk '
       /^[[:space:]]*(extra-keys|bell-character|terminal-transcript-rows)[[:space:]]*=/ {
-        print "# (replaced by oppo-o00o-dev) " $0
+        print "# (replaced by oo) " $0
         next
       }
       { print }

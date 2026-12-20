@@ -5,7 +5,7 @@
 
 set -euo pipefail
 
-SRC_ROOT="${1:-/mnt/oppo-agents}"
+SRC_ROOT="${1:-/mnt/oo-agents}"
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENV_SRC="$REPO_DIR/config/ENVIRONMENT.md"
 HIHI_AGENTS="$SRC_ROOT/hihi/agents"
@@ -36,7 +36,7 @@ copy_dir_clean() {
   find "$staged" -name '.DS_Store' -delete
 
   if [[ -d "$dest" ]]; then
-    backup="${dest}.oppo-bak.$$"
+    backup="${dest}.oo-bak.$$"
     mv "$dest" "$backup"
     if mv "$staged" "$dest"; then
       rm -rf -- "$backup"
@@ -109,7 +109,7 @@ main() {
     find "$TMP_STAGE" -name '.DS_Store' -delete
 
     if [[ -d "$AGENT_DIR/skills" ]]; then
-      local backup="$AGENT_DIR/.skills.oppo-bak.$$"
+      local backup="$AGENT_DIR/.skills.oo-bak.$$"
       mv "$AGENT_DIR/skills" "$backup"
       if mv "$TMP_STAGE" "$AGENT_DIR/skills"; then
         rm -rf -- "$backup"
@@ -125,7 +125,7 @@ main() {
     skill_count="$(find "$AGENT_DIR/skills" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')"
   fi
 
-  # 4. Record non-secret sync metadata for "oppo status".
+  # 4. Record non-secret sync metadata for "oo status".
   if [[ -f "$META_SRC" ]]; then
     while IFS= read -r line || [[ -n "$line" ]]; do
       line="${line%$'\r'}"
@@ -136,14 +136,14 @@ main() {
     done < "$META_SRC"
   fi
 
-  cat > "$AGENT_DIR/.oppo-agents-synced" <<EOF
+  cat > "$AGENT_DIR/.oo-agents-synced" <<EOF
 HIHI_SHA=${hihi_sha}
 PRIV_SHA=${priv_sha}
 SKILLS=${skill_count}
 REFS=${ref_count}
 UPDATED=$(date +%Y.%m.%d\ %H:%M)
 EOF
-  chmod 600 "$AGENT_DIR/.oppo-agents-synced"
+  chmod 600 "$AGENT_DIR/.oo-agents-synced"
 
   printf 'Synced AGENTS.md, ENVIRONMENT.md, %s skill(s), and %s reference(s) to %s (hihi@%s, priv@%s).\n' \
     "$skill_count" "$ref_count" "$AGENT_DIR" "$hihi_sha" "$priv_sha"

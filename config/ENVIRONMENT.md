@@ -1,6 +1,6 @@
 # Environment
 
-Generic runtime notes for **Android Termux + `proot-distro` Debian** running `@earendil-works/pi-coding-agent`. Maintained in `oppo-o00o-dev/config/ENVIRONMENT.md` and synced into `~/.pi/agent/ENVIRONMENT.md` by `oppo agents` and `oppo update`. Do not edit the synced copy directly.
+Generic runtime notes for **Android Termux + `proot-distro` Debian** running `@earendil-works/pi-coding-agent`. Maintained in `config/ENVIRONMENT.md` and synced into `~/.pi/agent/ENVIRONMENT.md` by `oo agents` and `oo update`. Do not edit the synced copy directly.
 
 ## Runtime Boundary
 
@@ -24,5 +24,5 @@ Generic runtime notes for **Android Termux + `proot-distro` Debian** running `@e
 
 - Base Debian packages: `ca-certificates`, `curl`, `git`, `ripgrep` (`rg`), `jq`, `build-essential`, `python3`, `python3-venv`, `python3-pip`, `xz-utils`, `tmux`, `openssh-client`.
 - Node.js `>= 22.19.0` and global `@earendil-works/pi-coding-agent` (`pi`).
-- `~/.pi/agent/AGENTS.md`, `skills/`, `references/`, and `ENVIRONMENT.md` are synced from authoritative sources via `oppo agents` / `oppo update`. User state (`auth.json`, `settings.json`, `models.json`, `mcp.json`, `keybindings.json`, `sessions/`) is preserved untouched.
+- `~/.pi/agent/AGENTS.md`, `skills/`, `references/`, and `ENVIRONMENT.md` are synced from authoritative sources via `oo agents` / `oo update`. User state (`auth.json`, `settings.json`, `models.json`, `mcp.json`, `keybindings.json`, `sessions/`) is preserved untouched.
 - Never assume container-only `hihi` paths (such as `/tmp/settings/pi`, `/opt/hihi`, or browser sidecars) exist in this environment.

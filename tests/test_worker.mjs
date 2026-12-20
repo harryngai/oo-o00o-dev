@@ -13,7 +13,7 @@ const installScriptPath = path.join(repoRoot, 'scripts', 'install.sh');
 const htmlPath = path.join(bootstrapDir, 'public', 'index.html');
 
 async function loadBundledWorker() {
-  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'oppo-worker-test-'));
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'oo-worker-test-'));
   try {
     execFileSync(
       'wrangler',
@@ -66,7 +66,7 @@ test('bootstrap Worker routing and headers', async (t) => {
 
   await t.test('GET / with curl User-Agent returns install.sh', async () => {
     const res = await worker.fetch(
-      new Request('https://oppo.o00o.dev/', { headers: { 'User-Agent': 'curl/8.10.1' } }),
+      new Request('https://oo.o00o.dev/', { headers: { 'User-Agent': 'curl/8.10.1' } }),
       mockEnv,
     );
     assert.equal(res.status, 200);
@@ -79,7 +79,7 @@ test('bootstrap Worker routing and headers', async (t) => {
 
   await t.test('GET / with browser User-Agent returns HTML page', async () => {
     const res = await worker.fetch(
-      new Request('https://oppo.o00o.dev/', { headers: { 'User-Agent': 'Mozilla/5.0' } }),
+      new Request('https://oo.o00o.dev/', { headers: { 'User-Agent': 'Mozilla/5.0' } }),
       mockEnv,
     );
     assert.equal(res.status, 200);
@@ -88,12 +88,12 @@ test('bootstrap Worker routing and headers', async (t) => {
     assert.equal(res.headers.get('X-Content-Type-Options'), 'nosniff');
     assert.equal(res.headers.get('Referrer-Policy'), 'no-referrer');
     const body = await res.text();
-    assert.match(body, /curl -fsSL https:\/\/oppo\.o00o\.dev \| bash/);
+    assert.match(body, /curl -fsSL https:\/\/oo\.o00o\.dev \| bash/);
   });
 
   await t.test('GET /install.sh returns script regardless of User-Agent', async () => {
     const res = await worker.fetch(
-      new Request('https://oppo.o00o.dev/install.sh', { headers: { 'User-Agent': 'Mozilla/5.0' } }),
+      new Request('https://oo.o00o.dev/install.sh', { headers: { 'User-Agent': 'Mozilla/5.0' } }),
       mockEnv,
     );
     assert.equal(res.status, 200);
@@ -103,7 +103,7 @@ test('bootstrap Worker routing and headers', async (t) => {
 
   await t.test('HEAD /install.sh returns empty body with headers', async () => {
     const res = await worker.fetch(
-      new Request('https://oppo.o00o.dev/install.sh', { method: 'HEAD' }),
+      new Request('https://oo.o00o.dev/install.sh', { method: 'HEAD' }),
       mockEnv,
     );
     assert.equal(res.status, 200);
@@ -113,7 +113,7 @@ test('bootstrap Worker routing and headers', async (t) => {
 
   await t.test('HEAD / with browser User-Agent returns empty body with HTML headers', async () => {
     const res = await worker.fetch(
-      new Request('https://oppo.o00o.dev/', {
+      new Request('https://oo.o00o.dev/', {
         method: 'HEAD',
         headers: { 'User-Agent': 'Mozilla/5.0' },
       }),
@@ -126,14 +126,14 @@ test('bootstrap Worker routing and headers', async (t) => {
   });
 
   await t.test('GET /healthz returns ok', async () => {
-    const res = await worker.fetch(new Request('https://oppo.o00o.dev/healthz'), mockEnv);
+    const res = await worker.fetch(new Request('https://oo.o00o.dev/healthz'), mockEnv);
     assert.equal(res.status, 200);
     assert.equal(await res.text(), 'ok\n');
   });
 
   await t.test('POST / returns 405 with Allow header', async () => {
     const res = await worker.fetch(
-      new Request('https://oppo.o00o.dev/', { method: 'POST' }),
+      new Request('https://oo.o00o.dev/', { method: 'POST' }),
       mockEnv,
     );
     assert.equal(res.status, 405);
@@ -141,7 +141,7 @@ test('bootstrap Worker routing and headers', async (t) => {
   });
 
   await t.test('Unknown route returns 404', async () => {
-    const res = await worker.fetch(new Request('https://oppo.o00o.dev/nope'), mockEnv);
+    const res = await worker.fetch(new Request('https://oo.o00o.dev/nope'), mockEnv);
     assert.equal(res.status, 404);
     assert.equal(await res.text(), 'Not Found\n');
   });

@@ -9,18 +9,18 @@ import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SCRIPT_PATH = REPO_ROOT / "scripts" / "oppo-jobs.py"
+SCRIPT_PATH = REPO_ROOT / "scripts" / "oo-jobs.py"
 
 
 def load_module():
-    spec = importlib.util.spec_from_file_location("oppo_jobs", SCRIPT_PATH)
+    spec = importlib.util.spec_from_file_location("oo_jobs", SCRIPT_PATH)
     mod = importlib.util.module_from_spec(spec)
     assert spec.loader is not None
     spec.loader.exec_module(mod)
     return mod
 
 
-class TestOppoJobs(unittest.TestCase):
+class TestOoJobs(unittest.TestCase):
     def setUp(self):
         self.mod = load_module()
 
@@ -97,7 +97,7 @@ class TestOppoJobs(unittest.TestCase):
             state_dir = tmp / "state"
             env = {
                 **os.environ,
-                "OPPO_STATE_DIR": str(state_dir),
+                "OO_STATE_DIR": str(state_dir),
                 "PATH": f"{fake_bin}:{os.environ.get('PATH', '')}",
                 "NO_COLOR": "1",
             }

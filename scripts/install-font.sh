@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Installs JetBrainsMonoNL Nerd Font Mono (Regular) into ~/.termux/font.ttf
-# to replace Oppo/ColorOS Termux's default monospace fallback font.
+# to replace Android Termux's default monospace fallback font.
 
 set -euo pipefail
 
@@ -11,7 +11,7 @@ FONT_ENTRY="JetBrainsMonoNLNerdFontMono-Regular.ttf"
 
 TERMUX_CONF_DIR="$HOME/.termux"
 FONT_DEST="$TERMUX_CONF_DIR/font.ttf"
-STATE_DIR="$HOME/.local/state/oppo-o00o-dev"
+STATE_DIR="$HOME/.local/state/oo"
 FONT_STATE="$STATE_DIR/font"
 
 FORCE=0

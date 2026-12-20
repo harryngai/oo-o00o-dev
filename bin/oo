@@ -1,19 +1,26 @@
 #!/usr/bin/env bash
-# Unified CLI for managing and inspecting an Oppo Termux remote pi host.
+# Unified CLI for managing and inspecting an Android Termux remote pi host.
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PREFIX_DIR="${PREFIX:-/data/data/com.termux/files/usr}"
-REPO_DIR="${OPPO_DIR:-$HOME/oppo-o00o-dev}"
-VERSION_FILE_INSTALLED="$PREFIX_DIR/share/oppo-o00o-dev/VERSION"
+REPO_DIR_FILE="$PREFIX_DIR/share/oo/repo-dir"
+if [[ -n "${OO_DIR:-}" ]]; then
+  REPO_DIR="$OO_DIR"
+elif [[ -s "$REPO_DIR_FILE" ]]; then
+  REPO_DIR="$(head -n 1 "$REPO_DIR_FILE" | tr -d '\r')"
+else
+  REPO_DIR="$HOME/oo-o00o-dev"
+fi
+VERSION_FILE_INSTALLED="$PREFIX_DIR/share/oo/VERSION"
 VERSION_FILE_REPO="$SCRIPT_DIR/../VERSION"
 PROJECTS_DIR="$HOME/projects"
 SSH_CONFIG="$PREFIX_DIR/etc/ssh/sshd_config"
 AUTHORIZED_KEYS="$HOME/.ssh/authorized_keys"
 DEBIAN_ROOTFS_V5="$PREFIX_DIR/var/lib/proot-distro/containers/debian/rootfs"
 DEBIAN_ROOTFS_LEGACY="$PREFIX_DIR/var/lib/proot-distro/installed-rootfs/debian"
-STATE_DIR="$HOME/.local/state/oppo-o00o-dev"
+STATE_DIR="$HOME/.local/state/oo"
 WAKELOCK_STATE="$STATE_DIR/wakelock"
 FONT_DEST="$HOME/.termux/font.ttf"
 FONT_STATE="$STATE_DIR/font"
@@ -60,12 +67,12 @@ usage() {
   local ver=""
   ver="$(get_version)"
   cat <<EOF
-${C_BOLD}${C_CYAN}oppo${C_RESET} ${C_DIM}v${ver}${C_RESET} — Oppo Termux remote pi CLI
+${C_BOLD}${C_CYAN}oo${C_RESET} ${C_DIM}v${ver}${C_RESET} — Android Termux remote pi CLI
 
-${C_BOLD}Usage:${C_RESET} oppo [command] [options]
+${C_BOLD}Usage:${C_RESET} oo [command] [options]
 
 ${C_BOLD}Commands:${C_RESET}
-  ${C_CYAN}status${C_RESET} [--fast]  Show full Oppo Termux, SSH, tmux, font, Debian, and pi status (default)
+  ${C_CYAN}status${C_RESET} [--fast]  Show full Termux, SSH, tmux, font, Debian, and pi status (default)
   ${C_CYAN}start${C_RESET}            Acquire wake lock and start sshd
   ${C_CYAN}stop${C_RESET}             Stop sshd and release wake lock
   ${C_CYAN}debian${C_RESET} [args...] Enter proot-distro Debian with ~/projects mounted at /root/projects
@@ -75,7 +82,7 @@ ${C_BOLD}Commands:${C_RESET}
   ${C_CYAN}agents${C_RESET} [opts]    Sync hihi AGENTS.md, skills, and references into Pi (--skip-pull)
   ${C_CYAN}jobs${C_RESET} [cmd]       Manage scheduled pi jobs (cron & --in/--at one-off)
   ${C_CYAN}update${C_RESET} [opts]    Pull latest repo and sync configs fast (--full, --update-pi)
-  ${C_CYAN}version${C_RESET}          Show oppo version (-v, --version)
+  ${C_CYAN}version${C_RESET}          Show oo version (-v, --version)
   ${C_CYAN}help${C_RESET}             Show this help message (-h, --help)
 EOF
 }
@@ -238,7 +245,7 @@ print_kv() {
 }
 
 cmd_version() {
-  printf 'oppo %s\n' "$(get_version)"
+  printf 'oo %s\n' "$(get_version)"
 }
 
 cmd_start() {
@@ -261,11 +268,11 @@ cmd_start() {
   fi
 
   # Auto-start the lightweight jobs scheduler only if at least one job is enabled.
-  if command -v python3 >/dev/null 2>&1 && [[ -f "$REPO_DIR/scripts/oppo-jobs.py" ]]; then
-    jobs_summary="$(python3 "$REPO_DIR/scripts/oppo-jobs.py" summary 2>/dev/null || true)"
+  if command -v python3 >/dev/null 2>&1 && [[ -f "$REPO_DIR/scripts/oo-jobs.py" ]]; then
+    jobs_summary="$(python3 "$REPO_DIR/scripts/oo-jobs.py" summary 2>/dev/null || true)"
     jobs_enabled="$(awk -F= '/^ENABLED=/{print $2; exit}' <<< "$jobs_summary")"
     if [[ "$jobs_enabled" =~ ^[0-9]+$ ]] && (( jobs_enabled > 0 )); then
-      python3 "$REPO_DIR/scripts/oppo-jobs.py" start >/dev/null 2>&1 || true
+      python3 "$REPO_DIR/scripts/oo-jobs.py" start >/dev/null 2>&1 || true
     fi
   fi
 
@@ -281,13 +288,13 @@ cmd_start() {
     printf 'Jobs scheduler:   %srunning%s (%s enabled)\n' "$C_GREEN" "$C_RESET" "$jobs_enabled"
   fi
   printf 'Connect from LAN: %sssh -p %s %s@%s%s\n' "$C_CYAN" "$ssh_port" "$user_name" "$lan_ip" "$C_RESET"
-  printf 'Start/attach pi:  %soppo pi%s\n' "$C_CYAN" "$C_RESET"
+  printf 'Start/attach pi:  %soo pi%s\n' "$C_CYAN" "$C_RESET"
 }
 
 cmd_stop() {
   pkill -x sshd >/dev/null 2>&1 || true
-  if command -v python3 >/dev/null 2>&1 && [[ -f "$REPO_DIR/scripts/oppo-jobs.py" ]]; then
-    python3 "$REPO_DIR/scripts/oppo-jobs.py" stop >/dev/null 2>&1 || true
+  if command -v python3 >/dev/null 2>&1 && [[ -f "$REPO_DIR/scripts/oo-jobs.py" ]]; then
+    python3 "$REPO_DIR/scripts/oo-jobs.py" stop >/dev/null 2>&1 || true
   fi
   if command -v termux-wake-unlock >/dev/null 2>&1; then
     termux-wake-unlock 2>/dev/null || true
@@ -310,7 +317,7 @@ cmd_pi() {
   if tmux has-session -t pi 2>/dev/null; then
     exec tmux attach-session -t pi
   fi
-  exec tmux new-session -s pi -n pi "$PREFIX_DIR/bin/oppo debian -- bash -lc 'pi; exec bash -l'"
+  exec tmux new-session -s pi -n pi "$PREFIX_DIR/bin/oo debian -- bash -lc 'pi; exec bash -l'"
 }
 
 cmd_font() {
@@ -341,7 +348,7 @@ cmd_agents() {
 }
 
 cmd_jobs() {
-  local script="$REPO_DIR/scripts/oppo-jobs.py"
+  local script="$REPO_DIR/scripts/oo-jobs.py"
   if [[ ! -f "$script" ]]; then
     printf '%sError:%s %s not found.\n' "$C_RED" "$C_RESET" "$script" >&2
     exit 1
@@ -371,7 +378,7 @@ cmd_update() {
       --skip-agents) skip_agents=1 ;;
       -h|--help)
         cat <<'EOF'
-Usage: oppo update [options]
+Usage: oo update [options]
 
 Options:
   --full         Run full setup (pkg upgrade, apt check, and SSH prompts)
@@ -392,7 +399,7 @@ EOF
 
   if [[ ! -d "$REPO_DIR/.git" ]]; then
     printf '%sError:%s %s is not a git repository.\n' "$C_RED" "$C_RESET" "$REPO_DIR" >&2
-    printf 'Run: curl -fsSL https://oppo.o00o.dev | bash\n' >&2
+    printf 'Run: curl -fsSL https://oo.o00o.dev | bash\n' >&2
     return 1
   fi
 
@@ -445,11 +452,11 @@ cmd_status() {
   local bat_raw=""
   local bat_line="${C_YELLOW}unavailable${C_RESET} (termux-api not installed)"
   local wl_raw=""
-  local wl_line="${C_YELLOW}unknown${C_RESET} (run oppo start/stop to track)"
+  local wl_line="${C_YELLOW}unknown${C_RESET} (run oo start/stop to track)"
   local df_line="${C_YELLOW}unavailable${C_RESET}"
   local mem_line="${C_YELLOW}unavailable${C_RESET}"
-  local font_line="${C_YELLOW}default system font${C_RESET} (run: ${C_CYAN}oppo font${C_RESET})"
-  local keys_line="${C_YELLOW}default${C_RESET} (run: ${C_CYAN}oppo keys${C_RESET})"
+  local font_line="${C_YELLOW}default system font${C_RESET} (run: ${C_CYAN}oo font${C_RESET})"
+  local keys_line="${C_YELLOW}default${C_RESET} (run: ${C_CYAN}oo keys${C_RESET})"
   local font_size=""
   local font_label=""
   local lan_ip=""
@@ -494,7 +501,7 @@ cmd_status() {
   done
 
   ver="$(get_version)"
-  printf '%s%soppo%s %sv%s%s\n\n' "$C_BOLD" "$C_CYAN" "$C_RESET" "$C_DIM" "$ver" "$C_RESET"
+  printf '%s%soo%s %sv%s%s\n\n' "$C_BOLD" "$C_CYAN" "$C_RESET" "$C_DIM" "$ver" "$C_RESET"
 
   if command -v getprop >/dev/null 2>&1; then
     maker="$(getprop ro.product.manufacturer 2>/dev/null || true)"
@@ -566,8 +573,8 @@ cmd_status() {
     font_line="${C_GREEN}${font_label}${C_RESET} (${font_size:-?}, ${FONT_DEST})"
   fi
   print_kv "Termux font" "$font_line"
-  if [[ -s "$PROPS_DEST" ]] && grep -Fq "# >>> oppo-o00o-dev >>>" "$PROPS_DEST"; then
-    keys_line="${C_GREEN}oppo pi/tmux layout${C_RESET} (${PROPS_DEST})"
+  if [[ -s "$PROPS_DEST" ]] && grep -Fq "# >>> oo >>>" "$PROPS_DEST"; then
+    keys_line="${C_GREEN}oo pi/tmux layout${C_RESET} (${PROPS_DEST})"
   elif [[ -s "$PROPS_DEST" ]] && grep -Eq '^[[:space:]]*extra-keys[[:space:]]*=' "$PROPS_DEST"; then
     keys_line="${C_YELLOW}custom extra-keys${C_RESET} (${PROPS_DEST})"
   fi
@@ -640,14 +647,14 @@ cmd_status() {
 
   printf '\n'
   print_section "Jobs"
-  if command -v python3 >/dev/null 2>&1 && [[ -f "$REPO_DIR/scripts/oppo-jobs.py" ]]; then
+  if command -v python3 >/dev/null 2>&1 && [[ -f "$REPO_DIR/scripts/oo-jobs.py" ]]; then
     local jobs_sum=""
     local j_runner=""
     local j_total="0"
     local j_enabled="0"
     local j_next="none"
     local j_last="none"
-    jobs_sum="$(python3 "$REPO_DIR/scripts/oppo-jobs.py" summary 2>/dev/null || true)"
+    jobs_sum="$(python3 "$REPO_DIR/scripts/oo-jobs.py" summary 2>/dev/null || true)"
     j_runner="$(awk -F= '/^RUNNER=/{print $2; exit}' <<< "$jobs_sum")"
     j_total="$(awk -F= '/^TOTAL=/{print $2; exit}' <<< "$jobs_sum")"
     j_enabled="$(awk -F= '/^ENABLED=/{print $2; exit}' <<< "$jobs_sum")"
@@ -676,7 +683,7 @@ cmd_status() {
       repo_line="${repo_branch}@${repo_commit} (${C_GREEN}clean${C_RESET})"
     fi
   fi
-  print_kv "oppo-o00o-dev" "$repo_line"
+  print_kv "Repo" "$repo_line"
 
   if [[ -d "$PROJECTS_DIR" ]]; then
     proj_count="$(find "$PROJECTS_DIR" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l | tr -d ' ')"
@@ -700,7 +707,7 @@ cmd_status() {
       printf "DEB=%s\n" "$(cat /etc/debian_version 2>/dev/null || echo unknown)"
       printf "NODE=%s\n" "$(node -v 2>/dev/null || echo missing)"
       printf "PI=%s\n" "$(pi --version 2>/dev/null || echo missing)"
-      meta="${PI_CODING_AGENT_DIR:-/root/.pi/agent}/.oppo-agents-synced"
+      meta="${PI_CODING_AGENT_DIR:-/root/.pi/agent}/.oo-agents-synced"
       if [ -f "$meta" ]; then
         cat "$meta"
       fi
@@ -732,7 +739,7 @@ cmd_status() {
       if [[ -n "$ag_skills" ]]; then
         print_kv "Agents" "${C_GREEN}AGENTS.md + ${ag_skills} skills + ${ag_refs:-0} refs${C_RESET} (hihi@${ag_hihi:-?}, priv@${ag_priv:-none})"
       else
-        print_kv "Agents" "${C_YELLOW}not synced${C_RESET} (run: ${C_CYAN}oppo agents${C_RESET})"
+        print_kv "Agents" "${C_YELLOW}not synced${C_RESET} (run: ${C_CYAN}oo agents${C_RESET})"
       fi
     else
       print_kv "Debian" "${C_YELLOW}installed${C_RESET} (probe failed or timed out)"
