@@ -135,6 +135,11 @@ class TestOoJobs(unittest.TestCase):
             self.assertEqual(r_logs.returncode, 0, r_logs.stderr)
             self.assertIn("stub pi ok", r_logs.stdout)
             self.assertIn("exit=0", r_logs.stdout)
+            self.assertNotIn("started: \n", r_logs.stdout)
+
+            r_log_alias = run_cli("log", jid)
+            self.assertEqual(r_log_alias.returncode, 0, r_log_alias.stderr)
+            self.assertIn("stub pi ok", r_log_alias.stdout)
 
             r_sum = run_cli("summary")
             self.assertEqual(r_sum.returncode, 0, r_sum.stderr)
@@ -148,6 +153,50 @@ class TestOoJobs(unittest.TestCase):
             self.assertEqual(run_cli("enable", jid).returncode, 0)
             self.assertEqual(run_cli("rm", jid).returncode, 0)
             self.assertIn("TOTAL=2", run_cli("summary").stdout)
+
+    def test_format_log_line_colors(self):
+        os.environ["FORCE_COLOR"] = "1"
+        try:
+            hdr, in_h = self.mod.format_log_line("=== job abc123 (demo) ===", False)
+            self.assertTrue(in_h)
+            self.assertIn("\033[1;36m", hdr)
+            meta, in_h = self.mod.format_log_line("started: 2026.12.21 01:27:03", in_h)
+            self.assertTrue(in_h)
+            self.assertIn("\033[34mstarted:\033[0m", meta)
+            _, in_h = self.mod.format_log_line("", in_h)
+            self.assertFalse(in_h)
+            body, _ = self.mod.format_log_line("timeout: inside assistant output", in_h)
+            self.assertEqual(body, "timeout: inside assistant output")
+            ok_end, _ = self.mod.format_log_line("=== finished: 2026.12.21 01:27:13 | exit=0 | elapsed=10.0s ===", False)
+            self.assertIn("\033[1;32m", ok_end)
+            err_end, _ = self.mod.format_log_line("=== finished: 2026.12.21 01:27:13 | exit=1 | elapsed=2.0s ===", False)
+            self.assertIn("\033[1;31m", err_end)
+            err_line, _ = self.mod.format_log_line("ERROR: boom", False)
+            self.assertIn("\033[1;31m", err_line)
+        finally:
+            os.environ.pop("FORCE_COLOR", None)
+
+    def test_friendly_help_and_errors(self):
+        env = {**os.environ, "NO_COLOR": "1"}
+        r_help = subprocess.run([sys.executable, str(SCRIPT_PATH), "--help"], env=env, capture_output=True, text=True)
+        self.assertEqual(r_help.returncode, 0)
+        self.assertNotIn("runner              ", r_help.stdout)
+        self.assertNotIn("summary             ", r_help.stdout)
+        self.assertNotIn("SUPPRESS", r_help.stdout)
+        self.assertNotIn("runner,", r_help.stdout)
+        self.assertNotIn("summary}", r_help.stdout)
+
+        r_bad = subprocess.run([sys.executable, str(SCRIPT_PATH), "bogus"], env=env, capture_output=True, text=True)
+        self.assertEqual(r_bad.returncode, 2)
+        self.assertIn("unknown command 'bogus'", r_bad.stderr)
+        self.assertNotIn("runner", r_bad.stderr)
+        self.assertNotIn("summary", r_bad.stderr)
+        self.assertIn("oo jobs --help", r_bad.stderr)
+
+        r_noid = subprocess.run([sys.executable, str(SCRIPT_PATH), "logs"], env=env, capture_output=True, text=True)
+        self.assertEqual(r_noid.returncode, 2)
+        self.assertIn("missing job id", r_noid.stderr)
+        self.assertIn("oo jobs list", r_noid.stderr)
 
 
 if __name__ == "__main__":

@@ -428,14 +428,16 @@ def execute_job(job_id: str) -> int:
         data = store.load()
         job = find_job(data, job_id)
         if job is None:
-            print(f"Error: job {job_id!r} not found.", file=sys.stderr)
+            print(c("Error:", "31") + f" job {job_id!r} not found. Check IDs with: oo jobs list", file=sys.stderr)
             return 1
-        job_snapshot = dict(job)
-        ts_str = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+        ts_now = dt.datetime.now()
+        started_at = ts_now.strftime("%Y.%m.%d %H:%M:%S")
+        ts_str = ts_now.strftime("%Y%m%d-%H%M%S")
         log_path = LOGS_DIR / f"{job_id}-{ts_str}.log"
         job["last_log"] = str(log_path)
         job["running"] = True
-        job["last_run_start"] = dt.datetime.now().strftime("%Y.%m.%d %H:%M:%S")
+        job["last_run_start"] = started_at
+        job_snapshot = dict(job)
         store.save(data)
 
     timeout_secs = int(job_snapshot.get("timeout_secs", 1800))
@@ -678,7 +680,7 @@ def cmd_toggle(job_id: str, enabled: bool) -> int:
         data = store.load()
         job = find_job(data, job_id)
         if job is None:
-            print(c("Error:", "31") + f" job {job_id!r} not found.", file=sys.stderr)
+            print(c("Error:", "31") + f" job {job_id!r} not found. Check IDs with: oo jobs list", file=sys.stderr)
             return 1
         job["enabled"] = enabled
         store.save(data)
@@ -693,11 +695,34 @@ def cmd_rm(job_id: str) -> int:
         before = len(data["jobs"])
         data["jobs"] = [j for j in data["jobs"] if j.get("id") != job_id]
         if len(data["jobs"]) == before:
-            print(c("Error:", "31") + f" job {job_id!r} not found.", file=sys.stderr)
+            print(c("Error:", "31") + f" job {job_id!r} not found. Check IDs with: oo jobs list", file=sys.stderr)
             return 1
         store.save(data)
     print(f"Removed job {job_id}.")
     return 0
+
+
+def format_log_line(line: str, in_header: bool) -> tuple[str, bool]:
+    if not use_color():
+        if in_header and line == "":
+            return line, False
+        return line, in_header
+    if line.startswith("=== job ") and line.endswith(" ==="):
+        return c(line, "1;36"), True
+    if line.startswith("=== finished: ") and line.endswith(" ==="):
+        if "| exit=0 |" in line:
+            return c(line, "1;32"), False
+        return c(line, "1;31"), False
+    if in_header:
+        if line == "":
+            return line, False
+        for key in ("started:", "schedule:", "work_dir:", "timeout:"):
+            if line.startswith(key):
+                val = line[len(key):]
+                return c(key, "34") + val, True
+    if line.startswith("ERROR:"):
+        return c(line, "1;31"), in_header
+    return line, in_header
 
 
 def cmd_logs(args: argparse.Namespace) -> int:
@@ -705,7 +730,7 @@ def cmd_logs(args: argparse.Namespace) -> int:
         data = store.load()
         job = find_job(data, args.id)
         if job is None:
-            print(c("Error:", "31") + f" job {args.id!r} not found.", file=sys.stderr)
+            print(c("Error:", "31") + f" job {args.id!r} not found. Check IDs with: oo jobs list", file=sys.stderr)
             return 1
         log_path_str = job.get("last_log")
     if not log_path_str:
@@ -716,11 +741,17 @@ def cmd_logs(args: argparse.Namespace) -> int:
         print(f"Log file not found: {log_path}")
         return 1
     content = log_path.read_text(encoding="utf-8", errors="replace")
+    all_lines = content.splitlines()
+    # Compute header state across all lines so `-n` slicing stays accurate.
+    rendered: list[str] = []
+    in_header = False
+    for line in all_lines:
+        styled, in_header = format_log_line(line, in_header)
+        rendered.append(styled)
     if args.lines and args.lines > 0:
-        lines = content.splitlines()
-        print("\n".join(lines[-args.lines:]))
-    else:
-        print(content, end="" if content.endswith("\n") else "\n")
+        rendered = rendered[-args.lines:]
+    if rendered:
+        print("\n".join(rendered))
     return 0
 
 
@@ -862,8 +893,27 @@ def cmd_runner(_args: argparse.Namespace) -> int:
     return 0
 
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+PUBLIC_COMMANDS = ("add", "list", "run", "logs", "enable", "disable", "rm", "start", "stop")
+
+
+class FriendlyParser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:
+        msg = message
+        if "invalid choice:" in msg:
+            m = re.search(r"invalid choice: '([^']+)'", msg)
+            bad = m.group(1) if m else "?"
+            msg = f"unknown command '{bad}' (valid: {', '.join(PUBLIC_COMMANDS)})"
+        elif "following arguments are required: id" in msg:
+            msg = "missing job id (check IDs with: oo jobs list)"
+        elif "following arguments are required: args" in msg:
+            msg = 'missing schedule/prompt (e.g. oo jobs add "0 3 * * *" ./prompt.md)'
+        print(f"{c('Error:', '31')} {msg}", file=sys.stderr)
+        print(f"Try: {c('oo jobs --help', '36')}", file=sys.stderr)
+        raise SystemExit(2)
+
+
+def build_parser() -> FriendlyParser:
+    parser = FriendlyParser(
         prog="oo jobs",
         description="Schedule recurring (5-field cron) and one-off `pi --print` jobs.",
         epilog=CRON_HELP,
@@ -872,6 +922,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(
         dest="subcmd",
         metavar="{add,list,run,logs,enable,disable,rm,start,stop}",
+        parser_class=FriendlyParser,
     )
 
     p_add = sub.add_parser("add", help="Add a recurring cron or one-off job")
@@ -890,7 +941,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_run = sub.add_parser("run", help="Run a job immediately in the foreground")
     p_run.add_argument("id")
 
-    p_logs = sub.add_parser("logs", help="Show latest log for a job")
+    p_logs = sub.add_parser("logs", aliases=["log"], help="Show latest log for a job")
     p_logs.add_argument("id")
     p_logs.add_argument("-n", "--lines", type=int, default=0, help="Show only the last N lines")
 
@@ -905,14 +956,19 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("start", help="Start the background tmux scheduler (oo-jobs)")
     sub.add_parser("stop", help="Stop the background tmux scheduler (oo-jobs)")
-    sub.add_parser("runner", help=argparse.SUPPRESS)
-    sub.add_parser("summary", help=argparse.SUPPRESS)
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    # Keep internal subcommands out of argparse so --help and error messages stay clean.
+    if raw_argv and raw_argv[0] == "runner":
+        return cmd_runner(argparse.Namespace())
+    if raw_argv and raw_argv[0] == "summary":
+        return cmd_summary(argparse.Namespace())
+
     parser = build_parser()
-    args = parser.parse_args(argv)
+    args = parser.parse_args(raw_argv)
     subcmd = args.subcmd or "list"
 
     try:
@@ -922,7 +978,7 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_list(args)
         if subcmd == "run":
             return cmd_run(args.id)
-        if subcmd == "logs":
+        if subcmd in ("logs", "log"):
             return cmd_logs(args)
         if subcmd == "enable":
             return cmd_toggle(args.id, True)
@@ -941,14 +997,11 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 print("Scheduler was not running.")
             return 0
-        if subcmd == "runner":
-            return cmd_runner(args)
-        if subcmd == "summary":
-            return cmd_summary(args)
         parser.print_help()
         return 2
     except ValueError as exc:
         print(c("Error:", "31") + f" {exc}", file=sys.stderr)
+        print(f"Try: {c('oo jobs --help', '36')}", file=sys.stderr)
         return 2
     except RuntimeError as exc:
         print(c("Error:", "31") + f" {exc}", file=sys.stderr)
