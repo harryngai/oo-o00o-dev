@@ -72,6 +72,7 @@ ${C_BOLD}Commands:${C_RESET}
   ${C_CYAN}pi${C_RESET}               Acquire wake lock and attach/start the tmux "pi" session
   ${C_CYAN}font${C_RESET} [--force]   Install or reinstall the Termux font (JetBrainsMonoNL Nerd Font Mono)
   ${C_CYAN}keys${C_RESET} [--force]   Install or update pi/tmux Termux shortcut keys (extra-keys)
+  ${C_CYAN}update${C_RESET} [opts]    Pull latest repo and sync configs fast (--full, --update-pi)
   ${C_CYAN}version${C_RESET}          Show oppo version (-v, --version)
   ${C_CYAN}help${C_RESET}             Show this help message (-h, --help)
 EOF
@@ -309,6 +310,81 @@ cmd_keys() {
     exit 1
   fi
   exec bash "$script" "$@"
+}
+
+cmd_update() {
+  local full=0
+  local update_pi=0
+  local force_keys=0
+  local status_out=""
+  local setup_args=()
+  local before_sha=""
+  local after_sha=""
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --full) full=1 ;;
+      --update-pi) update_pi=1 ;;
+      --force-keys) force_keys=1 ;;
+      -h|--help)
+        cat <<'EOF'
+Usage: oppo update [options]
+
+Options:
+  --full        Run full setup (pkg upgrade, apt check, and SSH prompts)
+  --update-pi   Upgrade @earendil-works/pi-coding-agent inside Debian
+  --force-keys  Replace an unmanaged extra-keys setting (creates a backup)
+  -h, --help    Show this help message
+EOF
+        return 0
+        ;;
+      *)
+        printf '%sError:%s unknown option for update: %s\n' "$C_RED" "$C_RESET" "$1" >&2
+        return 2
+        ;;
+    esac
+    shift
+  done
+
+  if [[ ! -d "$REPO_DIR/.git" ]]; then
+    printf '%sError:%s %s is not a git repository.\n' "$C_RED" "$C_RESET" "$REPO_DIR" >&2
+    printf 'Run: curl -fsSL https://oppo.o00o.dev | bash\n' >&2
+    return 1
+  fi
+
+  status_out="$(git -C "$REPO_DIR" status --porcelain)"
+  if [[ -n "$status_out" ]]; then
+    printf '%sError:%s local changes detected in %s; aborting update to preserve them.\n' "$C_RED" "$C_RESET" "$REPO_DIR" >&2
+    return 1
+  fi
+
+  before_sha="$(git -C "$REPO_DIR" rev-parse --short HEAD 2>/dev/null || printf 'unknown')"
+  printf '%s[1/2]%s Pulling latest changes in %s...\n' "$C_CYAN" "$C_RESET" "$REPO_DIR"
+  git -C "$REPO_DIR" pull --ff-only
+  after_sha="$(git -C "$REPO_DIR" rev-parse --short HEAD 2>/dev/null || printf 'unknown')"
+  if [[ "$before_sha" == "$after_sha" ]]; then
+    printf 'Already at %s%s%s; syncing local files.\n' "$C_BOLD" "$after_sha" "$C_RESET"
+  else
+    printf 'Updated %s -> %s%s%s.\n' "$before_sha" "$C_GREEN" "$after_sha" "$C_RESET"
+  fi
+
+  if [[ ! -f "$REPO_DIR/setup.sh" ]]; then
+    printf '%sError:%s %s/setup.sh not found.\n' "$C_RED" "$C_RESET" "$REPO_DIR" >&2
+    return 1
+  fi
+
+  if [[ "$full" -eq 0 ]]; then
+    setup_args+=(--skip-upgrade --skip-pkg --skip-ssh --fast-debian)
+  fi
+  if [[ "$update_pi" -eq 1 ]]; then
+    setup_args+=(--update-pi)
+  fi
+  if [[ "$force_keys" -eq 1 ]]; then
+    setup_args+=(--force-keys)
+  fi
+
+  printf '%s[2/2]%s Running setup.sh %s...\n' "$C_CYAN" "$C_RESET" "${setup_args[*]:-}"
+  bash "$REPO_DIR/setup.sh" "${setup_args[@]:+"${setup_args[@]}"}"
 }
 
 cmd_status() {
@@ -595,6 +671,7 @@ main() {
     pi) cmd_pi "$@" ;;
     font) cmd_font "$@" ;;
     keys) cmd_keys "$@" ;;
+    update) cmd_update "$@" ;;
     version|-v|--version) cmd_version ;;
     -h|--help|help)
       usage

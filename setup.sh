@@ -19,6 +19,9 @@ DEBIAN_ROOTFS_V5="$PREFIX_DIR/var/lib/proot-distro/containers/debian/rootfs"
 DEBIAN_ROOTFS_LEGACY="$PREFIX_DIR/var/lib/proot-distro/installed-rootfs/debian"
 
 SKIP_UPGRADE=0
+SKIP_PKG=0
+SKIP_SSH=0
+FAST_DEBIAN=0
 WITH_MOSH=0
 UPDATE_PI=0
 SKIP_FONT=0
@@ -26,12 +29,31 @@ FORCE_FONT=0
 SKIP_KEYS=0
 FORCE_KEYS=0
 
+C_RESET=""
+C_BOLD=""
+C_CYAN=""
+C_GREEN=""
+C_YELLOW=""
+
+init_colors() {
+  if [[ "${FORCE_COLOR:-0}" == "1" ]] || { [[ -t 1 && -z "${NO_COLOR:-}" && "${TERM:-}" != "dumb" ]]; }; then
+    C_RESET=$'\033[0m'
+    C_BOLD=$'\033[1m'
+    C_CYAN=$'\033[36m'
+    C_GREEN=$'\033[32m'
+    C_YELLOW=$'\033[33m'
+  fi
+}
+
 usage() {
   cat <<'EOF'
 Usage: bash setup.sh [options]
 
 Options:
   --skip-upgrade   Skip "pkg upgrade -y"
+  --skip-pkg       Skip Termux pkg install when core commands are already present
+  --skip-ssh       Skip interactive SSH key and password-auth prompts
+  --fast-debian    Skip Debian apt steps when base tools are already present
   --with-mosh      Also install mosh in Termux
   --update-pi      Upgrade @earendil-works/pi-coding-agent even if already installed
   --skip-font      Skip installing the Termux font (~/.termux/font.ttf)
@@ -46,6 +68,9 @@ parse_args() {
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --skip-upgrade) SKIP_UPGRADE=1 ;;
+      --skip-pkg) SKIP_PKG=1 ;;
+      --skip-ssh) SKIP_SSH=1 ;;
+      --fast-debian) FAST_DEBIAN=1 ;;
       --with-mosh) WITH_MOSH=1 ;;
       --update-pi) UPDATE_PI=1 ;;
       --skip-font) SKIP_FONT=1 ;;
@@ -243,16 +268,33 @@ is_debian_installed() {
   return 1
 }
 
+has_termux_base_cmds() {
+  local cmd=""
+  for cmd in curl git gh jq sshd proot-distro tmux xz openssl; do
+    if ! command -v "$cmd" >/dev/null 2>&1; then
+      return 1
+    fi
+  done
+  if [[ "$WITH_MOSH" -eq 1 ]] && ! command -v mosh-server >/dev/null 2>&1; then
+    return 1
+  fi
+  return 0
+}
+
 install_helpers() {
   local sub=""
+  local tmp_bin=""
   mkdir -p "$BIN_DIR" "$SHARE_DIR" "$PROJECTS_DIR"
 
   if [[ ! -f "$REPO_DIR/bin/oppo" ]]; then
     printf 'Error: %s/bin/oppo not found.\n' "$REPO_DIR" >&2
     return 1
   fi
-  cp "$REPO_DIR/bin/oppo" "$BIN_DIR/oppo"
-  chmod 755 "$BIN_DIR/oppo"
+  # Replace atomically so "oppo update" can safely overwrite the running script path.
+  tmp_bin="$(mktemp "$BIN_DIR/.oppo.tmp.XXXXXX")"
+  cp "$REPO_DIR/bin/oppo" "$tmp_bin"
+  chmod 755 "$tmp_bin"
+  mv -f "$tmp_bin" "$BIN_DIR/oppo"
 
   if [[ -f "$REPO_DIR/VERSION" ]]; then
     cp "$REPO_DIR/VERSION" "$SHARE_DIR/VERSION"
@@ -276,25 +318,34 @@ main() {
   local user_name=""
   local lan_ip=""
 
+  init_colors
   parse_args "$@"
   check_termux
 
-  printf '[1/6] Installing Termux packages...\n'
-  DEBIAN_FRONTEND=noninteractive pkg update -y
-  if [[ "$SKIP_UPGRADE" -eq 0 ]]; then
-    DEBIAN_FRONTEND=noninteractive pkg upgrade -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold
+  printf '%s%s[1/6]%s Checking Termux packages...\n' "$C_BOLD" "$C_CYAN" "$C_RESET"
+  if [[ "$SKIP_PKG" -eq 1 && "$SKIP_UPGRADE" -eq 1 ]] && has_termux_base_cmds; then
+    printf '%sCore Termux packages already present; skipping pkg update/install.%s\n' "$C_GREEN" "$C_RESET"
+  else
+    DEBIAN_FRONTEND=noninteractive pkg update -y
+    if [[ "$SKIP_UPGRADE" -eq 0 ]]; then
+      DEBIAN_FRONTEND=noninteractive pkg upgrade -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold
+    fi
+
+    packages=(ca-certificates openssl curl git gh jq openssh proot-distro tmux xz-utils)
+    if [[ "$WITH_MOSH" -eq 1 ]]; then
+      packages+=(mosh)
+    fi
+    DEBIAN_FRONTEND=noninteractive pkg install -y "${packages[@]}"
   fi
 
-  packages=(ca-certificates openssl curl git gh jq openssh proot-distro tmux xz-utils)
-  if [[ "$WITH_MOSH" -eq 1 ]]; then
-    packages+=(mosh)
+  printf '%s%s[2/6]%s Configuring OpenSSH (port 8022)...\n' "$C_BOLD" "$C_CYAN" "$C_RESET"
+  if [[ "$SKIP_SSH" -eq 1 ]]; then
+    printf 'Skipped interactive SSH prompts (--skip-ssh); keeping existing keys and config.\n'
+  else
+    configure_ssh
   fi
-  DEBIAN_FRONTEND=noninteractive pkg install -y "${packages[@]}"
 
-  printf '[2/6] Configuring OpenSSH (port 8022)...\n'
-  configure_ssh
-
-  printf '[3/6] Installing Termux font and pi/tmux shortcut keys...\n'
+  printf '%s%s[3/6]%s Installing Termux font and pi/tmux shortcut keys...\n' "$C_BOLD" "$C_CYAN" "$C_RESET"
   if [[ "$SKIP_FONT" -eq 1 ]]; then
     printf 'Skipped Termux font install (--skip-font).\n'
   else
@@ -302,7 +353,7 @@ main() {
       font_args+=(--force)
     fi
     if ! bash "$REPO_DIR/scripts/install-font.sh" "${font_args[@]:+"${font_args[@]}"}"; then
-      printf 'Warning: Termux font install failed; run "oppo font" later to retry.\n' >&2
+      printf '%sWarning:%s Termux font install failed; run "oppo font" later to retry.\n' "$C_YELLOW" "$C_RESET" >&2
     fi
   fi
   if [[ "$SKIP_KEYS" -eq 1 ]]; then
@@ -312,28 +363,28 @@ main() {
       keys_args+=(--force)
     fi
     if ! bash "$REPO_DIR/scripts/install-keys.sh" "${keys_args[@]:+"${keys_args[@]}"}"; then
-      printf 'Warning: Termux shortcut keys install failed; run "oppo keys" later to retry.\n' >&2
+      printf '%sWarning:%s Termux shortcut keys install failed; run "oppo keys" later to retry.\n' "$C_YELLOW" "$C_RESET" >&2
     fi
   fi
 
-  printf '[4/6] Installing tmux config and helper commands...\n'
+  printf '%s%s[4/6]%s Installing tmux config and helper commands...\n' "$C_BOLD" "$C_CYAN" "$C_RESET"
   install_tmux_config
   install_helpers
 
-  printf '[5/6] Setting up proot-distro Debian and pi...\n'
+  printf '%s%s[5/6]%s Setting up proot-distro Debian and pi...\n' "$C_BOLD" "$C_CYAN" "$C_RESET"
   if ! is_debian_installed; then
     proot-distro install debian
   else
-    printf 'Debian container already installed.\n'
+    printf '%sDebian container already installed.%s\n' "$C_GREEN" "$C_RESET"
   fi
 
   proot-distro login debian \
     --shared-tmp \
     --bind "$REPO_DIR:/mnt/oppo-o00o-dev" \
     --bind "$PROJECTS_DIR:/root/projects" \
-    -- env UPDATE_PI="$UPDATE_PI" bash /mnt/oppo-o00o-dev/scripts/debian-setup.sh
+    -- env UPDATE_PI="$UPDATE_PI" FAST_DEBIAN="$FAST_DEBIAN" bash /mnt/oppo-o00o-dev/scripts/debian-setup.sh
 
-  printf '[6/6] Starting sshd and wake lock...\n'
+  printf '%s%s[6/6]%s Starting sshd and wake lock...\n' "$C_BOLD" "$C_CYAN" "$C_RESET"
   "$BIN_DIR/oppo" start
 
   user_name="$(id -un 2>/dev/null || printf '%s' "${USER:-uid-$(id -u)}")"
@@ -344,16 +395,17 @@ main() {
 
   cat <<EOF
 
-=== Setup complete (oppo v$("$BIN_DIR/oppo" version | awk '{print $2}')) ===
-Check status:    oppo              (or: oppo status --fast)
-Check version:   oppo version      (or: oppo -v)
-SSH (LAN):       ssh -p 8022 ${user_name}@${lan_ip}
-Enter Debian:    oppo debian       (alias: oppo-debian)
-Start/attach pi: oppo pi           (alias: oppo-pi)
-Start services:  oppo start        (alias: oppo-start)
-Stop services:   oppo stop         (alias: oppo-stop)
-Termux font:     oppo font         (add --force to replace)
-Extra keys:      oppo keys         (add --force to replace)
+${C_BOLD}${C_GREEN}=== Setup complete (oppo v$("$BIN_DIR/oppo" version | awk '{print $2}')) ===${C_RESET}
+Check status:    ${C_CYAN}oppo${C_RESET}              (or: oppo status --fast)
+Check version:   ${C_CYAN}oppo version${C_RESET}      (or: oppo -v)
+SSH (LAN):       ${C_CYAN}ssh -p 8022 ${user_name}@${lan_ip}${C_RESET}
+Enter Debian:    ${C_CYAN}oppo debian${C_RESET}       (alias: oppo-debian)
+Start/attach pi: ${C_CYAN}oppo pi${C_RESET}           (alias: oppo-pi)
+Start services:  ${C_CYAN}oppo start${C_RESET}        (alias: oppo-start)
+Stop services:   ${C_CYAN}oppo stop${C_RESET}         (alias: oppo-stop)
+Termux font:     ${C_CYAN}oppo font${C_RESET}         (add --force to replace)
+Extra keys:      ${C_CYAN}oppo keys${C_RESET}         (add --force to replace)
+Fast update:     ${C_CYAN}oppo update${C_RESET}       (add --full or --update-pi)
 Projects folder: ${PROJECTS_DIR} (mounted at /root/projects in Debian)
 EOF
 

@@ -127,6 +127,16 @@ EOF
   fi
 }
 
+has_debian_base_cmds() {
+  local cmd=""
+  for cmd in curl git rg jq gcc python3 xz tmux ssh; do
+    if ! command -v "$cmd" >/dev/null 2>&1; then
+      return 1
+    fi
+  done
+  return 0
+}
+
 main() {
   local current_node=""
   local pi_ver=""
@@ -136,21 +146,25 @@ main() {
     exit 1
   fi
 
-  printf '[Debian 1/4] Installing base packages...\n'
-  DEBIAN_FRONTEND=noninteractive apt-get update -y
-  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    ca-certificates \
-    curl \
-    git \
-    ripgrep \
-    jq \
-    build-essential \
-    python3 \
-    python3-venv \
-    python3-pip \
-    xz-utils \
-    tmux \
-    openssh-client
+  printf '[Debian 1/4] Checking base packages...\n'
+  if [[ "${FAST_DEBIAN:-0}" == "1" ]] && has_debian_base_cmds; then
+    printf 'Base Debian packages already present; skipping apt-get.\n'
+  else
+    DEBIAN_FRONTEND=noninteractive apt-get update -y
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      ca-certificates \
+      curl \
+      git \
+      ripgrep \
+      jq \
+      build-essential \
+      python3 \
+      python3-venv \
+      python3-pip \
+      xz-utils \
+      tmux \
+      openssh-client
+  fi
 
   printf '[Debian 2/4] Ensuring Node.js >= %d.%d.0...\n' "$MIN_NODE_MAJOR" "$MIN_NODE_MINOR"
   if node_version_ok; then

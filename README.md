@@ -51,6 +51,7 @@ Re-running `curl -fsSL https://oppo.o00o.dev | bash` on an already installed dev
 - `oppo pi` (`oppo-pi`) — Acquires wake lock and creates/attaches the `pi` `tmux` session running `pi` inside Debian.
 - `oppo font [--force]` — Installs or replaces `~/.termux/font.ttf` (`JetBrainsMonoNL Nerd Font Mono v3.5.1`).
 - `oppo keys [--force]` — Installs or updates the `pi`/`tmux` Termux `extra-keys` layout in `~/.termux/termux.properties`.
+- `oppo update [--full] [--update-pi] [--force-keys]` — Pulls the latest `main` and runs a fast sync (skips repeated `pkg`/apt/font/Node/`pi` downloads and interactive SSH prompts; use `--full` for full setup or `--update-pi` to upgrade `pi`).
 - `oppo version` (`-v`, `--version`) — Prints the installed `oppo` version from `VERSION`.
 
 ### Termux Extra Keys Layout (`oppo keys`)
@@ -60,7 +61,7 @@ Swipe up on a button for the popup action:
 | Row | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Row 1 | `ESC` (`^C`) | `/` (`\|`) | `-` (`_`) | `~` (`$`) | `HOME` (`PGUP`) | `UP` (`PGUP`) | `END` (`PGDN`) |
-| Row 2 | `TAB` (`S-TAB`) | `CTRL` (`^B`) | `ALT` (`^D`) | `LEFT` (`◀W`) | `DOWN` (`PGDN`) | `RIGHT` (`W▶`) | `PASTE` (`ENTER`) |
+| Row 2 | `TAB` (`S-TAB`) | `PASTE` (`ENTER`) | `CTRL` (`^B`) | `ALT` (`^D`) | `LEFT` (`◀W`) | `DOWN` (`PGDN`) | `RIGHT` (`W▶`) |
 
 ## `setup.sh` Options
 
