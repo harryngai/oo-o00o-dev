@@ -7,6 +7,10 @@ set -euo pipefail
 MIN_NODE_MAJOR=22
 MIN_NODE_MINOR=19
 PI_PACKAGE="@earendil-works/pi-coding-agent"
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+COLOR_SRC="$REPO_DIR/config/debian-color.sh"
+COLOR_DEST="/etc/profile.d/oppo-color.sh"
+BASHRC="/root/.bashrc"
 TMP_DIR=""
 
 cleanup() {
@@ -102,6 +106,27 @@ install_node_22() {
   fi
 }
 
+install_debian_color() {
+  if [[ ! -f "$COLOR_SRC" ]]; then
+    printf 'Warning: %s not found; skipping colorful bash prompt setup.\n' "$COLOR_SRC" >&2
+    return 0
+  fi
+  mkdir -p /etc/profile.d
+  cp "$COLOR_SRC" "$COLOR_DEST"
+  chmod 644 "$COLOR_DEST"
+
+  touch "$BASHRC"
+  if ! grep -Fq "$COLOR_DEST" "$BASHRC"; then
+    cat >> "$BASHRC" <<'EOF'
+
+# oppo-o00o-dev
+if [ -f /etc/profile.d/oppo-color.sh ]; then
+  . /etc/profile.d/oppo-color.sh
+fi
+EOF
+  fi
+}
+
 main() {
   local current_node=""
   local pi_ver=""
@@ -111,7 +136,7 @@ main() {
     exit 1
   fi
 
-  printf '[Debian 1/3] Installing base packages...\n'
+  printf '[Debian 1/4] Installing base packages...\n'
   DEBIAN_FRONTEND=noninteractive apt-get update -y
   DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     ca-certificates \
@@ -127,7 +152,7 @@ main() {
     tmux \
     openssh-client
 
-  printf '[Debian 2/3] Ensuring Node.js >= %d.%d.0...\n' "$MIN_NODE_MAJOR" "$MIN_NODE_MINOR"
+  printf '[Debian 2/4] Ensuring Node.js >= %d.%d.0...\n' "$MIN_NODE_MAJOR" "$MIN_NODE_MINOR"
   if node_version_ok; then
     current_node="$(node -v)"
     printf 'Node.js %s already satisfies requirement.\n' "$current_node"
@@ -137,12 +162,15 @@ main() {
     printf 'Installed Node.js %s.\n' "$current_node"
   fi
 
-  printf '[Debian 3/3] Installing %s...\n' "$PI_PACKAGE"
+  printf '[Debian 3/4] Installing %s...\n' "$PI_PACKAGE"
   if ! command -v pi >/dev/null 2>&1 || [[ "${UPDATE_PI:-0}" == "1" ]]; then
     npm install -g "$PI_PACKAGE"
   else
     printf 'pi is already installed (set UPDATE_PI=1 to upgrade).\n'
   fi
+
+  printf '[Debian 4/4] Configuring colorful bash prompt...\n'
+  install_debian_color
 
   mkdir -p /root/projects
 

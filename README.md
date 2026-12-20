@@ -25,25 +25,30 @@ gh repo clone harryngai/oppo-o00o-dev ~/oppo-o00o-dev
 bash ~/oppo-o00o-dev/setup.sh
 ```
 
+Re-running `curl -fsSL https://oppo.o00o.dev | bash` on an already installed device pulls the latest `main` (when the checkout is clean) and re-runs `setup.sh` to update `oppo`, `VERSION`, Termux helpers, and the Debian shell configuration without overwriting existing SSH keys or custom fonts.
+
 ## Layout
 
-- `scripts/install.sh` — Public, secret-free Termux bootstrap script (single source of truth served by the Worker). Verifies Termux, installs `git`/`gh`, prompts `gh auth login --web`, clones this private repo, and invokes `setup.sh`.
+- `VERSION` — Single source of truth for the `oppo` CLI version.
+- `scripts/install.sh` — Public, secret-free Termux bootstrap script (single source of truth served by the Worker). Verifies Termux, upgrades Termux packages and `openssl`, installs `git`/`gh`, prompts `gh auth login --web`, clones or pulls this private repo, and invokes `setup.sh`.
 - `setup.sh` — Idempotent Termux setup: installs `openssh` (port `8022`), `tmux`, `proot-distro`, `xz-utils`, optional `mosh` (`--with-mosh`), Termux font (`JetBrainsMonoNL Nerd Font Mono v3.5.1`), the `oppo` CLI plus `oppo-*` wrappers, and runs Debian provisioning.
-- `bin/oppo` — Unified CLI for checking full status (`oppo` / `oppo status`) and managing `start`, `stop`, `debian`, `pi`, and `font`.
+- `bin/oppo` — Unified colorful CLI (respects `NO_COLOR` and TTY detection) for checking full status (`oppo` / `oppo status`), printing the version (`oppo version`), and managing `start`, `stop`, `debian`, `pi`, and `font`.
+- `config/debian-color.sh` — Colorful interactive bash prompt (with git branch and exit-code indicator) and `--color=auto` aliases for `proot-distro` Debian.
 - `scripts/install-font.sh` — Downloads and SHA-256-verifies `JetBrainsMonoNLNerdFontMono-Regular.ttf` (`nerd-fonts v3.5.1`) into `~/.termux/font.ttf` and runs `termux-reload-settings` to fix Oppo/ColorOS Termux's default font.
-- `scripts/debian-setup.sh` — Runs inside `proot-distro` Debian: installs base dev packages, Node.js 22 (`>= 22.19.0`, SHA-256 verified official tarball), and `@earendil-works/pi-coding-agent`.
+- `scripts/debian-setup.sh` — Runs inside `proot-distro` Debian: installs base dev packages, Node.js 22 (`>= 22.19.0`, SHA-256 verified official tarball), `@earendil-works/pi-coding-agent`, and `config/debian-color.sh`.
 - `config/tmux.conf` — Minimal `tmux` defaults sourced from `~/.tmux.conf`.
 - `bootstrap/` — Cloudflare Worker serving `scripts/install.sh` when `User-Agent` starts with `curl/` or on `/install.sh`, and a minimal HTML info page for browsers.
 - `tests/test_worker.mjs` — Node tests for the bootstrap Worker routing and headers.
 
 ## Commands (in Termux)
 
-- `oppo` / `oppo status` — Shows device/Termux info, battery (when `termux-api` is installed), tracked wake lock, storage, memory, Termux font, Wi-Fi IP, `sshd` state/port/keys/PasswordAuth, `mosh`, `tmux` sessions, repo/projects status, and Debian `node`/`pi` versions (add `--fast` to skip the Debian probe).
+- `oppo` / `oppo status` — Shows device/Termux info, battery (when `termux-api` is installed), tracked wake lock, storage, memory, Termux font, Wi-Fi IP, Internet IP, `sshd` state/port/keys/PasswordAuth, `mosh`, `tmux` sessions, repo/projects status, and Debian `node`/`pi` versions (add `--fast` to skip the Internet IP and Debian probes).
 - `oppo start` (`oppo-start`) — Acquires `termux-wake-lock`, starts `sshd` on port `8022`, and prints the LAN SSH command.
 - `oppo stop` (`oppo-stop`) — Stops `sshd` and releases the wake lock.
 - `oppo debian` (`oppo-debian`) — Opens a shell inside `proot-distro` Debian with `~/projects` mounted at `/root/projects`.
 - `oppo pi` (`oppo-pi`) — Acquires wake lock and creates/attaches the `pi` `tmux` session running `pi` inside Debian.
 - `oppo font [--force]` — Installs or replaces `~/.termux/font.ttf` (`JetBrainsMonoNL Nerd Font Mono v3.5.1`).
+- `oppo version` (`-v`, `--version`) — Prints the installed `oppo` version from `VERSION`.
 
 ## `setup.sh` Options
 

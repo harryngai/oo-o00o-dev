@@ -8,13 +8,15 @@ set -euo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PREFIX_DIR="${PREFIX:-/data/data/com.termux/files/usr}"
 BIN_DIR="$PREFIX_DIR/bin"
+SHARE_DIR="$PREFIX_DIR/share/oppo-o00o-dev"
 SSH_DIR="$HOME/.ssh"
 SSH_CONFIG="$PREFIX_DIR/etc/ssh/sshd_config"
 AUTHORIZED_KEYS="$SSH_DIR/authorized_keys"
 PROJECTS_DIR="$HOME/projects"
 TMUX_CONF_SRC="$REPO_DIR/config/tmux.conf"
 TMUX_CONF_DEST="$HOME/.config/oppo-o00o-dev/tmux.conf"
-DEBIAN_ROOTFS="$PREFIX_DIR/var/lib/proot-distro/installed-rootfs/debian"
+DEBIAN_ROOTFS_V5="$PREFIX_DIR/var/lib/proot-distro/containers/debian/rootfs"
+DEBIAN_ROOTFS_LEGACY="$PREFIX_DIR/var/lib/proot-distro/installed-rootfs/debian"
 
 SKIP_UPGRADE=0
 WITH_MOSH=0
@@ -214,9 +216,30 @@ install_tmux_config() {
   fi
 }
 
+is_debian_installed() {
+  local listed=""
+  local name=""
+
+  if [[ -d "$DEBIAN_ROOTFS_V5" || -d "$DEBIAN_ROOTFS_LEGACY" ]]; then
+    return 0
+  fi
+
+  if command -v proot-distro >/dev/null 2>&1; then
+    listed="$(proot-distro list --quiet 2>/dev/null || true)"
+    while IFS= read -r name; do
+      name="${name%$'\r'}"
+      if [[ "$name" == "debian" ]]; then
+        return 0
+      fi
+    done <<< "$listed"
+  fi
+
+  return 1
+}
+
 install_helpers() {
   local sub=""
-  mkdir -p "$BIN_DIR" "$PROJECTS_DIR"
+  mkdir -p "$BIN_DIR" "$SHARE_DIR" "$PROJECTS_DIR"
 
   if [[ ! -f "$REPO_DIR/bin/oppo" ]]; then
     printf 'Error: %s/bin/oppo not found.\n' "$REPO_DIR" >&2
@@ -224,6 +247,11 @@ install_helpers() {
   fi
   cp "$REPO_DIR/bin/oppo" "$BIN_DIR/oppo"
   chmod 755 "$BIN_DIR/oppo"
+
+  if [[ -f "$REPO_DIR/VERSION" ]]; then
+    cp "$REPO_DIR/VERSION" "$SHARE_DIR/VERSION"
+    chmod 644 "$SHARE_DIR/VERSION"
+  fi
 
   # Thin compatibility wrappers delegating to the single "oppo" CLI.
   for sub in debian pi start stop; do
@@ -276,10 +304,10 @@ main() {
   install_helpers
 
   printf '[5/6] Setting up proot-distro Debian and pi...\n'
-  if [[ ! -d "$DEBIAN_ROOTFS" ]]; then
+  if ! is_debian_installed; then
     proot-distro install debian
   else
-    printf 'Debian rootfs already installed.\n'
+    printf 'Debian container already installed.\n'
   fi
 
   proot-distro login debian \
@@ -299,8 +327,9 @@ main() {
 
   cat <<EOF
 
-=== Setup complete ===
+=== Setup complete (oppo v$("$BIN_DIR/oppo" version | awk '{print $2}')) ===
 Check status:    oppo              (or: oppo status --fast)
+Check version:   oppo version      (or: oppo -v)
 SSH (LAN):       ssh -p 8022 ${user_name}@${lan_ip}
 Enter Debian:    oppo debian       (alias: oppo-debian)
 Start/attach pi: oppo pi           (alias: oppo-pi)
