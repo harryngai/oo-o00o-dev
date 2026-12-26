@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Lightweight scheduler for recurring (5-field cron) and one-off `pi --print` jobs.
 
-Runs on Android Termux inside a single detached tmux session (`oo-jobs`),
-invoking `proot-distro login debian` only when a job is actually due.
+The host tmux session invokes the shared runtime adapter only when work is due.
 Uses only the Python standard library.
 """
 
@@ -13,10 +12,8 @@ import datetime as dt
 import fcntl
 import json
 import os
-import posixpath
 import re
 import secrets
-import shlex
 import shutil
 import signal
 import subprocess
@@ -36,6 +33,8 @@ STORE_FILE = STATE_DIR / "jobs.json"
 LOCK_FILE = STATE_DIR / "jobs.lock"
 LOGS_DIR = STATE_DIR / "logs"
 PROJECTS_DIR = Path.home() / "projects"
+TERMUX = os.environ.get("OO_PLATFORM") == "termux"
+RUNTIME = Path(__file__).resolve().with_name("runtime.sh")
 
 DURATION_RE = re.compile(r"^(\d+)([smhd])$")
 AT_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
@@ -57,7 +56,8 @@ Examples:
   oo jobs add --at 23:30 ./nightly.md                       # Once at 23:30 (or tomorrow)
   oo jobs add --once "30 9 25 12 *" "Holiday check"         # Once via cron
 
-Note: Unattended `pi --print` runs with tool access inside the job's working directory.
+Note: Unattended `pi --print` runs with the tools and permissions of your account.
+The selected working directory is not a sandbox.
 Keep scheduled prompts scoped appropriately and prefer plugged-in power + wake lock
 for overnight schedules.
 """
@@ -274,27 +274,20 @@ class LockedStore:
 
 
 def resolve_work_dir(raw_dir: str | None) -> str:
-    projects_real = os.path.realpath(str(PROJECTS_DIR))
+    root = PROJECTS_DIR.resolve()
+    guest = Path("/root/projects")
     if raw_dir is None:
-        cwd_real = os.path.realpath(os.getcwd())
-        if cwd_real == projects_real or cwd_real.startswith(projects_real + os.sep):
-            rel = os.path.relpath(cwd_real, projects_real)
-            return "/root/projects" if rel == "." else posixpath.join("/root/projects", rel.replace(os.sep, "/"))
-        return "/root/projects"
-
-    expanded = os.path.expanduser(raw_dir.strip())
-    if expanded.startswith("/root/projects"):
-        norm = posixpath.normpath(expanded)
-        if norm != "/root/projects" and not norm.startswith("/root/projects/"):
-            raise ValueError(f"--dir must stay inside /root/projects: {raw_dir}")
-        return norm
-
-    real = os.path.realpath(expanded)
-    if real == projects_real or real.startswith(projects_real + os.sep):
-        rel = os.path.relpath(real, projects_real)
-        return "/root/projects" if rel == "." else posixpath.join("/root/projects", rel.replace(os.sep, "/"))
-
-    raise ValueError(f"--dir must be under {PROJECTS_DIR} or /root/projects (got {raw_dir})")
+        path = Path.cwd().resolve()
+        if not path.is_relative_to(root):
+            path = root
+    else:
+        path = Path(raw_dir.strip()).expanduser()
+        if TERMUX and path.is_relative_to(guest):
+            path = root / path.relative_to(guest)
+        path = path.resolve()
+        if not path.is_relative_to(root):
+            raise ValueError(f"--dir must stay under {PROJECTS_DIR} (got {raw_dir})")
+    return str((guest if TERMUX else root) / path.relative_to(root))
 
 
 def resolve_prompt(raw_prompt: str) -> dict[str, str]:
@@ -346,7 +339,7 @@ def runner_is_running() -> bool:
     if not tmux_available():
         return False
     res = subprocess.run(
-        ["tmux", "has-session", "-t", SESSION_NAME],
+        ["tmux", "has-session", "-t", "=" + SESSION_NAME],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         check=False,
@@ -360,12 +353,15 @@ def start_runner() -> bool:
     if not tmux_available():
         print(c("Warning:", "33") + " tmux not found; cannot start background scheduler.", file=sys.stderr)
         return False
-    if shutil.which("termux-wake-lock"):
+    if TERMUX and shutil.which("termux-wake-lock"):
         subprocess.run(["termux-wake-lock"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
-    script_path = os.path.realpath(__file__)
-    cmd = shlex.join([sys.executable, script_path, "runner"])
+    # Existing tmux servers can have a stale PATH or a different Pi/state directory.
+    cmd = ["env", f"PATH={os.environ['PATH']}", f"OO_STATE_DIR={STATE_DIR}"]
+    if not TERMUX:
+        cmd.append(f"PI_CODING_AGENT_DIR={os.environ.get('PI_CODING_AGENT_DIR') or Path.home() / '.pi/agent'}")
+    cmd.extend(["bash", str(RUNTIME), "runner", sys.executable])
     res = subprocess.run(
-        ["tmux", "new-session", "-d", "-s", SESSION_NAME, "-n", "jobs", cmd],
+        ["tmux", "new-session", "-d", "-s", SESSION_NAME, "-n", "jobs", *cmd],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
         text=True,
@@ -380,12 +376,14 @@ def start_runner() -> bool:
 def stop_runner() -> bool:
     if not runner_is_running():
         return False
-    subprocess.run(
-        ["tmux", "kill-session", "-t", SESSION_NAME],
+    result = subprocess.run(
+        ["tmux", "kill-session", "-t", "=" + SESSION_NAME],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         check=False,
     )
+    if result.returncode != 0:
+        raise RuntimeError(f"could not stop {SESSION_NAME}")
     return True
 
 
@@ -422,20 +420,47 @@ def make_job_id(data: dict[str, Any]) -> str:
     raise RuntimeError("could not generate unique job id")
 
 
-def execute_job(job_id: str) -> int:
+def running(job: dict[str, Any]) -> bool:
+    if not job.get("running") or not isinstance(job.get("running_pid"), int) or job["running_pid"] <= 0:
+        return False
+    try:
+        os.kill(job["running_pid"], 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def execute_job(job_id: str, scheduled: dt.datetime | None = None) -> int:
     ensure_state_dirs()
+    PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
     with LockedStore() as store:
         data = store.load()
         job = find_job(data, job_id)
         if job is None:
             print(c("Error:", "31") + f" job {job_id!r} not found. Check IDs with: oo jobs list", file=sys.stderr)
             return 1
+        if running(job):
+            print(f"Job {job_id} is already running.", file=sys.stderr)
+            return 1
+        if scheduled is not None:
+            if not job.get("enabled", True):
+                return 0
+            if job["kind"] == "cron":
+                minute = scheduled.strftime("%Y%m%d%H%M")
+                if job.get("last_run_minute") == minute:
+                    return 0
+                job["last_run_minute"] = minute
+            if job.get("once") or job["kind"] == "once_at":
+                job["enabled"] = False
         ts_now = dt.datetime.now()
         started_at = ts_now.strftime("%Y.%m.%d %H:%M:%S")
-        ts_str = ts_now.strftime("%Y%m%d-%H%M%S")
+        ts_str = ts_now.strftime("%Y%m%d-%H%M%S-%f")
         log_path = LOGS_DIR / f"{job_id}-{ts_str}.log"
         job["last_log"] = str(log_path)
         job["running"] = True
+        job["running_pid"] = os.getpid()
         job["last_run_start"] = started_at
         job_snapshot = dict(job)
         store.save(data)
@@ -444,10 +469,9 @@ def execute_job(job_id: str) -> int:
     rc = 1
     note = ""
     start_ts = time.monotonic()
-    PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
 
-    fd = os.open(str(log_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
+        fd = os.open(str(log_path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as log_fh:
             log_fh.write(f"=== job {job_id} ({prompt_preview(job_snapshot)}) ===\n")
             log_fh.write(f"started: {job_snapshot.get('last_run_start', '')}\n")
@@ -457,43 +481,26 @@ def execute_job(job_id: str) -> int:
             log_fh.flush()
 
             try:
+                work_dir = resolve_work_dir(job_snapshot["work_dir"])
                 prompt_text = read_job_prompt_text(job_snapshot)
-            except Exception as exc:
+            except (RuntimeError, ValueError, OSError) as exc:
                 log_fh.write(f"ERROR: {exc}\n")
-                note = "prompt error"
+                note = "job input error"
                 rc = 1
             else:
-                inner_cmd = [
-                    "env",
-                    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-                    "pi",
-                    "--print",
-                ]
+                cmd = ["bash", str(RUNTIME), "job", work_dir, "--print"]
                 if job_snapshot.get("model"):
-                    inner_cmd.extend(["--model", str(job_snapshot["model"])])
-                inner_cmd.extend(["--", prompt_text])
+                    cmd.extend(["--model", str(job_snapshot["model"])])
+                cmd.extend(["--", prompt_text])
 
-                cmd = [
-                    "proot-distro",
-                    "login",
-                    "debian",
-                    "--shared-tmp",
-                    "--bind",
-                    f"{PROJECTS_DIR}:/root/projects",
-                    "--work-dir",
-                    job_snapshot["work_dir"],
-                    "--",
-                    *inner_cmd,
-                ]
-
-                proc = subprocess.Popen(
-                    cmd,
-                    stdin=subprocess.DEVNULL,
-                    stdout=log_fh,
-                    stderr=subprocess.STDOUT,
-                    start_new_session=True,
-                )
                 try:
+                    proc = subprocess.Popen(
+                        cmd,
+                        stdin=subprocess.DEVNULL,
+                        stdout=log_fh,
+                        stderr=subprocess.STDOUT,
+                        start_new_session=True,
+                    )
                     rc = proc.wait(timeout=timeout_secs)
                 except subprocess.TimeoutExpired:
                     note = f"timeout after {timeout_secs}s"
@@ -511,8 +518,8 @@ def execute_job(job_id: str) -> int:
                             pass
                         proc.wait(timeout=5)
                     rc = 124
-                except FileNotFoundError as exc:
-                    note = f"missing command: {exc}"
+                except OSError as exc:
+                    note = f"cannot launch job: {exc.strerror}"
                     log_fh.write(f"\nERROR: {note}\n")
                     rc = 127
 
@@ -529,6 +536,7 @@ def execute_job(job_id: str) -> int:
             job = find_job(data, job_id)
             if job is not None:
                 job["running"] = False
+                job.pop("running_pid", None)
                 job["last_run_at"] = finished_str
                 job["last_exit"] = rc
                 job["last_note"] = note
@@ -539,7 +547,6 @@ def execute_job(job_id: str) -> int:
 
 def cmd_add(args: argparse.Namespace) -> int:
     pos = list(args.args)
-    mode_count = sum(bool(x) for x in (args.in_dur, args.at_time, args.once))
 
     if args.in_dur and args.at_time:
         print(c("Error:", "31") + " cannot combine --in and --at.", file=sys.stderr)
@@ -586,10 +593,6 @@ def cmd_add(args: argparse.Namespace) -> int:
         once = bool(args.once)
         raw_prompt = pos[1]
 
-    if mode_count > 1 and args.once and (args.in_dur or args.at_time):
-        # --once is redundant with --in/--at; harmless.
-        pass
-
     if args.model and (args.model.startswith("-") or "\n" in args.model or "\r" in args.model):
         raise ValueError(f"invalid --model value: {args.model!r}")
 
@@ -612,6 +615,8 @@ def cmd_add(args: argparse.Namespace) -> int:
             **prompt_info,
         }
         if kind == "cron":
+            # next_cron_time advertises a strictly future minute.
+            job["last_run_minute"] = now.strftime("%Y%m%d%H%M")
             job["cron"] = cron_expr
         else:
             job["run_at"] = run_at
@@ -640,8 +645,7 @@ def cmd_list(_args: argparse.Namespace) -> int:
     with LockedStore() as store:
         data = store.load()
     jobs = data["jobs"]
-    running = runner_is_running()
-    r_text = c("running", "32") if running else c("stopped", "33")
+    r_text = c("running", "32") if runner_is_running() else c("stopped", "33")
     print(f"{c('oo jobs', '1;36')}  runner: {r_text} ({len(jobs)} total)\n")
 
     if not jobs:
@@ -651,7 +655,7 @@ def cmd_list(_args: argparse.Namespace) -> int:
     now = dt.datetime.now()
     for job in jobs:
         jid = job["id"]
-        if job.get("running"):
+        if running(job):
             st_raw = "running"
             st = c(st_raw, "36")
         elif job.get("enabled", True):
@@ -813,30 +817,21 @@ def cmd_runner(_args: argparse.Namespace) -> int:
     def handle_sig(_signum, _frame) -> None:
         stop_event.set()
 
+    # tmux kill-session sends SIGHUP. Finish supervising any in-flight Pi processes.
+    signal.signal(signal.SIGHUP, handle_sig)
     signal.signal(signal.SIGTERM, handle_sig)
     signal.signal(signal.SIGINT, handle_sig)
 
-    def spawn_job(job_id: str) -> None:
+    def spawn_job(job_id: str, scheduled: dt.datetime) -> None:
         def target() -> None:
             try:
-                execute_job(job_id)
+                execute_job(job_id, scheduled)
             finally:
                 active_threads.pop(job_id, None)
 
         t = threading.Thread(target=target, name=f"job-{job_id}", daemon=False)
         active_threads[job_id] = t
         t.start()
-
-    # Clear stale running flags left behind if a previous runner died unexpectedly.
-    with LockedStore() as store:
-        data = store.load()
-        reset = False
-        for job in data["jobs"]:
-            if job.get("running"):
-                job["running"] = False
-                reset = True
-        if reset:
-            store.save(data)
 
     while not stop_event.is_set():
         now = dt.datetime.now()
@@ -852,14 +847,12 @@ def cmd_runner(_args: argparse.Namespace) -> int:
                 if not job.get("enabled", True):
                     continue
                 jid = job["id"]
-                if jid in active_threads or job.get("running"):
+                if jid in active_threads or running(job):
                     continue
 
                 if job.get("kind") == "once_at":
                     run_at = float(job.get("run_at", 0))
                     if now_ts >= run_at:
-                        job["enabled"] = False
-                        changed = True
                         due_ids.append(jid)
                     elif run_at < next_wake_ts:
                         next_wake_ts = run_at
@@ -874,16 +867,12 @@ def cmd_runner(_args: argparse.Namespace) -> int:
                         changed = True
                         continue
                     if cron_matches(parsed, now):
-                        job["last_run_minute"] = cur_min
-                        if job.get("once"):
-                            job["enabled"] = False
-                        changed = True
                         due_ids.append(jid)
             if changed:
                 store.save(data)
 
         for jid in due_ids:
-            spawn_job(jid)
+            spawn_job(jid, now)
 
         sleep_secs = max(0.5, min(10.0, next_wake_ts - time.time() + 0.1))
         stop_event.wait(sleep_secs)
@@ -930,7 +919,7 @@ def build_parser() -> FriendlyParser:
     p_add.add_argument("--in", dest="in_dur", help="Run once after duration (e.g. 30m, 2h, 1d)")
     p_add.add_argument("--at", dest="at_time", help="Run once at HH:MM (24-hour; tomorrow if past)")
     p_add.add_argument("--once", action="store_true", help="Disable cron job after first run")
-    p_add.add_argument("--dir", help="Working dir under ~/projects or /root/projects")
+    p_add.add_argument("--dir", help="Working dir under ~/projects (also /root/projects on Termux)")
     p_add.add_argument("--name", help="Friendly job label")
     p_add.add_argument("--model", help="Optional pi --model pattern")
     p_add.add_argument("--timeout", default=DEFAULT_TIMEOUT, help=f"Job timeout (default: {DEFAULT_TIMEOUT})")
@@ -1003,7 +992,7 @@ def main(argv: list[str] | None = None) -> int:
         print(c("Error:", "31") + f" {exc}", file=sys.stderr)
         print(f"Try: {c('oo jobs --help', '36')}", file=sys.stderr)
         return 2
-    except RuntimeError as exc:
+    except (RuntimeError, OSError) as exc:
         print(c("Error:", "31") + f" {exc}", file=sys.stderr)
         return 1
 

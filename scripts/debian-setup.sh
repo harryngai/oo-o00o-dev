@@ -4,107 +4,11 @@
 
 set -euo pipefail
 
-MIN_NODE_MAJOR=22
-MIN_NODE_MINOR=19
-PI_PACKAGE="@earendil-works/pi-coding-agent"
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COLOR_SRC="$REPO_DIR/config/debian-color.sh"
 COLOR_DEST="/etc/profile.d/oo-color.sh"
 BASHRC="/root/.bashrc"
-TMP_DIR=""
-
-cleanup() {
-  if [[ -n "$TMP_DIR" && -d "$TMP_DIR" ]]; then
-    rm -rf -- "$TMP_DIR"
-  fi
-}
-trap cleanup EXIT
-
-node_version_ok() {
-  local raw=""
-  local major=""
-  local minor=""
-
-  if ! command -v node >/dev/null 2>&1; then
-    return 1
-  fi
-  raw="$(node -v 2>/dev/null || true)"
-  raw="${raw#v}"
-  if [[ ! "$raw" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
-    return 1
-  fi
-  major="${BASH_REMATCH[1]}"
-  minor="${BASH_REMATCH[2]}"
-  if (( major > MIN_NODE_MAJOR )); then
-    return 0
-  fi
-  if (( major == MIN_NODE_MAJOR && minor >= MIN_NODE_MINOR )); then
-    return 0
-  fi
-  return 1
-}
-
-install_node_22() {
-  local arch=""
-  local node_arch=""
-  local tmp_dir=""
-  local shasums_url="https://nodejs.org/dist/latest-v22.x/SHASUMS256.txt"
-  local checksum_line=""
-  local tarball=""
-  local tarball_url=""
-
-  arch="$(uname -m)"
-  case "$arch" in
-    aarch64|arm64) node_arch="arm64" ;;
-    x86_64|amd64) node_arch="x64" ;;
-    *)
-      printf 'Error: unsupported architecture for Node.js 22 binary install: %s\n' "$arch" >&2
-      return 1
-      ;;
-  esac
-
-  TMP_DIR="$(mktemp -d)"
-  tmp_dir="$TMP_DIR"
-
-  printf 'Downloading Node.js 22 checksums...\n'
-  curl -fsSL "$shasums_url" -o "$tmp_dir/SHASUMS256.txt"
-
-  # Parse from saved file to avoid SIGPIPE with grep -q under pipefail.
-  checksum_line="$(awk -v suffix="-linux-${node_arch}.tar.xz" '
-    $2 ~ /^node-v22\.[0-9]+\.[0-9]+/ && index($2, suffix) > 0 && length($2) == (index($2, suffix) + length(suffix) - 1) {
-      print; exit
-    }
-  ' "$tmp_dir/SHASUMS256.txt")"
-
-  if [[ -z "$checksum_line" ]]; then
-    printf 'Error: could not find linux-%s Node.js 22 tarball in SHASUMS256.txt.\n' "$node_arch" >&2
-    return 1
-  fi
-
-  tarball="$(awk '{print $2}' <<< "$checksum_line")"
-  if [[ -z "$tarball" || "$tarball" == */* ]]; then
-    printf 'Error: unexpected tarball filename: %s\n' "$tarball" >&2
-    return 1
-  fi
-
-  tarball_url="https://nodejs.org/dist/latest-v22.x/${tarball}"
-  printf 'Downloading %s...\n' "$tarball"
-  curl -fsSL "$tarball_url" -o "$tmp_dir/$tarball"
-
-  printf '%s\n' "$checksum_line" > "$tmp_dir/checksum.txt"
-  (
-    cd "$tmp_dir"
-    sha256sum -c checksum.txt
-  )
-
-  printf 'Installing %s into /usr/local...\n' "$tarball"
-  tar -xJf "$tmp_dir/$tarball" -C /usr/local --strip-components=1 --no-same-owner
-
-  if ! node_version_ok; then
-    printf 'Error: installed Node.js still does not meet >= %d.%d.0.\n' "$MIN_NODE_MAJOR" "$MIN_NODE_MINOR" >&2
-    return 1
-  fi
-}
+source "$REPO_DIR/scripts/node.sh"
 
 maybe_install_cf_tools() {
   local pkgs=()
@@ -195,7 +99,8 @@ main() {
     current_node="$(node -v)"
     printf 'Node.js %s already satisfies requirement.\n' "$current_node"
   else
-    install_node_22
+    install_node_22 /usr/local
+    hash -r
     current_node="$(node -v)"
     printf 'Installed Node.js %s.\n' "$current_node"
   fi
@@ -212,9 +117,9 @@ main() {
   printf '[Debian 4/4] Configuring colorful bash prompt...\n'
   install_debian_color
 
-  if [[ -f /mnt/oo-agents/hihi/agents/AGENTS.md && -f "$REPO_DIR/scripts/sync-debian-agents.sh" ]]; then
+  if [[ -f /mnt/oo-agents/.sync-meta ]]; then
     printf 'Syncing hihi AGENTS.md, skills, and references into Pi agent dir...\n'
-    bash "$REPO_DIR/scripts/sync-debian-agents.sh" /mnt/oo-agents
+    python3 "$REPO_DIR/scripts/sync-agents.py" /mnt/oo-agents termux
   fi
 
   mkdir -p /root/projects

@@ -1,7 +1,7 @@
 # Local Agent Rules
 
 Personal instructions layered on top of the shared `AGENTS.md`.
-Seeded once to `/root/.pi/agent/AGENTS.local.md` if missing, then preserved across `oo update` and `oo agents`.
+Seeded once as `AGENTS.local.md` in your Pi agent directory, then preserved across `oo update` and `oo agents`.
 Edit or clear this file freely. Keep credentials and tokens out of it.
 
 ## Communication

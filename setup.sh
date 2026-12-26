@@ -1,25 +1,24 @@
 #!/usr/bin/env bash
-# Main Termux setup script for oo (Android Termux remote pi host).
+# Shared installer entry point. Only Termux manages SSH and a Debian guest.
 
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PREFIX_DIR="${PREFIX:-/data/data/com.termux/files/usr}"
+source "$REPO_DIR/scripts/platform.sh"
+if [[ "$OO_PLATFORM" != termux ]]; then
+  exec bash "$REPO_DIR/scripts/native-setup.sh" "$@"
+fi
+source "$REPO_DIR/scripts/termux.sh"
 BIN_DIR="$PREFIX_DIR/bin"
 SHARE_DIR="$PREFIX_DIR/share/oo"
 SSH_DIR="$HOME/.ssh"
-SSH_CONFIG="$PREFIX_DIR/etc/ssh/sshd_config"
-AUTHORIZED_KEYS="$SSH_DIR/authorized_keys"
-PROJECTS_DIR="$HOME/projects"
-AGENTS_SRC_DIR="${AGENTS_SRC_DIR:-$HOME/.local/share/oo/sources}"
 TMUX_CONF_SRC="$REPO_DIR/config/tmux.conf"
 TMUX_CONF_DEST="$HOME/.config/oo/tmux.conf"
-DEBIAN_ROOTFS_V5="$PREFIX_DIR/var/lib/proot-distro/containers/debian/rootfs"
-DEBIAN_ROOTFS_LEGACY="$PREFIX_DIR/var/lib/proot-distro/installed-rootfs/debian"
 
 SKIP_UPGRADE=0
 SKIP_PKG=0
 SKIP_SSH=0
+SKIP_START=0
 FAST_DEBIAN=0
 WITH_MOSH=0
 UPDATE_PI=0
@@ -54,6 +53,7 @@ Options:
   --skip-upgrade   Skip "pkg upgrade -y"
   --skip-pkg       Skip Termux pkg install when core commands are already present
   --skip-ssh       Skip interactive SSH key and password-auth prompts
+  --skip-start     Leave the SSH, wake lock and scheduler state alone
   --fast-debian    Skip Debian apt steps when base tools are already present
   --with-mosh      Also install mosh in Termux
   --update-pi      Upgrade @earendil-works/pi-coding-agent even if already installed
@@ -72,6 +72,7 @@ parse_args() {
       --skip-upgrade) SKIP_UPGRADE=1 ;;
       --skip-pkg) SKIP_PKG=1 ;;
       --skip-ssh) SKIP_SSH=1 ;;
+      --skip-start) SKIP_START=1 ;;
       --fast-debian) FAST_DEBIAN=1 ;;
       --with-mosh) WITH_MOSH=1 ;;
       --update-pi) UPDATE_PI=1 ;;
@@ -92,106 +93,6 @@ parse_args() {
     esac
     shift
   done
-}
-
-check_termux() {
-  if [[ -z "${TERMUX_VERSION:-}" && "${PREFIX:-}" != "/data/data/com.termux/files/usr" ]]; then
-    printf 'Error: setup.sh must run inside Android Termux.\n' >&2
-    exit 1
-  fi
-  if ! command -v pkg >/dev/null 2>&1; then
-    printf 'Error: Termux pkg command not found.\n' >&2
-    exit 1
-  fi
-}
-
-is_lan_ipv4() {
-  local ip="$1"
-  local o1="" o2="" o3="" o4=""
-  if [[ "$ip" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
-    o1="${BASH_REMATCH[1]}"
-    o2="${BASH_REMATCH[2]}"
-    o3="${BASH_REMATCH[3]}"
-    o4="${BASH_REMATCH[4]}"
-    if (( 10#$o1 <= 255 && 10#$o2 <= 255 && 10#$o3 <= 255 && 10#$o4 <= 255 )); then
-      case "$ip" in
-        0.*|127.*) return 1 ;;
-      esac
-      return 0
-    fi
-  fi
-  return 1
-}
-
-get_lan_ip() {
-  local out=""
-  local ip_addr=""
-
-  if command -v termux-wifi-connectioninfo >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
-    if command -v timeout >/dev/null 2>&1; then
-      out="$(timeout 2 termux-wifi-connectioninfo 2>/dev/null || true)"
-    else
-      out="$(termux-wifi-connectioninfo 2>/dev/null || true)"
-    fi
-    if [[ -n "$out" ]]; then
-      ip_addr="$(jq -r '.ip // empty' <<< "$out" 2>/dev/null | tr -d '[:space:]' || true)"
-      if is_lan_ipv4 "$ip_addr"; then
-        printf '%s\n' "$ip_addr"
-        return 0
-      fi
-    fi
-  fi
-
-  if command -v ip >/dev/null 2>&1; then
-    out="$(ip -4 addr show wlan0 2>/dev/null || true)"
-    if [[ -n "$out" ]]; then
-      ip_addr="$(awk '/inet / {print $2}' <<< "$out" | head -n 1)"
-      ip_addr="${ip_addr%%/*}"
-      if is_lan_ipv4 "$ip_addr"; then
-        printf '%s\n' "$ip_addr"
-        return 0
-      fi
-    fi
-  fi
-
-  if command -v ifconfig >/dev/null 2>&1; then
-    out="$(ifconfig wlan0 2>/dev/null || true)"
-    if [[ -n "$out" ]]; then
-      ip_addr="$(awk '/inet / {print $2}' <<< "$out" | head -n 1)"
-      ip_addr="${ip_addr#addr:}"
-      if is_lan_ipv4 "$ip_addr"; then
-        printf '%s\n' "$ip_addr"
-        return 0
-      fi
-    fi
-  fi
-
-  if command -v python3 >/dev/null 2>&1; then
-    ip_addr="$(python3 -c '
-import socket
-s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-s.settimeout(1)
-try:
-    s.connect(("1.1.1.1", 80))
-    print(s.getsockname()[0])
-finally:
-    s.close()
-' 2>/dev/null | tr -d '[:space:]' || true)"
-    if is_lan_ipv4 "$ip_addr"; then
-      printf '%s\n' "$ip_addr"
-      return 0
-    fi
-  fi
-
-  if command -v getprop >/dev/null 2>&1; then
-    ip_addr="$(getprop dhcp.wlan0.ipaddress 2>/dev/null | tr -d '[:space:]' || true)"
-    if is_lan_ipv4 "$ip_addr"; then
-      printf '%s\n' "$ip_addr"
-      return 0
-    fi
-  fi
-
-  return 1
 }
 
 has_authorized_key() {
@@ -314,27 +215,6 @@ install_tmux_config() {
   fi
 }
 
-is_debian_installed() {
-  local listed=""
-  local name=""
-
-  if [[ -d "$DEBIAN_ROOTFS_V5" || -d "$DEBIAN_ROOTFS_LEGACY" ]]; then
-    return 0
-  fi
-
-  if command -v proot-distro >/dev/null 2>&1; then
-    listed="$(proot-distro list --quiet 2>/dev/null || true)"
-    while IFS= read -r name; do
-      name="${name%$'\r'}"
-      if [[ "$name" == "debian" ]]; then
-        return 0
-      fi
-    done <<< "$listed"
-  fi
-
-  return 1
-}
-
 has_termux_base_cmds() {
   local cmd=""
   for cmd in curl git gh jq sshd proot-distro tmux xz openssl python3 termux-battery-status; do
@@ -427,7 +307,6 @@ main() {
 
   init_colors
   parse_args "$@"
-  check_termux
   prompt_cf_tools
 
   printf '%s%s[1/6]%s Checking Termux packages...\n' "$C_BOLD" "$C_CYAN" "$C_RESET"
@@ -499,7 +378,7 @@ main() {
     --bind "$REPO_DIR:/mnt/oo"
     --bind "$PROJECTS_DIR:/root/projects"
   )
-  if [[ "$SKIP_AGENTS" -eq 0 && -f "$AGENTS_SRC_DIR/hihi/agents/AGENTS.md" ]]; then
+  if [[ "$SKIP_AGENTS" -eq 0 && -f "$AGENTS_SRC_DIR/.sync-meta" ]]; then
     proot_args+=(--bind "$AGENTS_SRC_DIR:/mnt/oo-agents")
   fi
 
@@ -507,6 +386,10 @@ main() {
     "${proot_args[@]}" \
     -- env UPDATE_PI="$UPDATE_PI" FAST_DEBIAN="$FAST_DEBIAN" INSTALL_CF="$INSTALL_CF" bash /mnt/oo/scripts/debian-setup.sh
 
+  if [[ "$SKIP_START" -eq 1 || "$FAST_DEBIAN" -eq 1 ]]; then
+    printf '%s%s[6/6]%s Keeping current service state.\n' "$C_BOLD" "$C_CYAN" "$C_RESET"
+    return 0
+  fi
   printf '%s%s[6/6]%s Starting sshd and wake lock...\n' "$C_BOLD" "$C_CYAN" "$C_RESET"
   "$BIN_DIR/oo" start
 

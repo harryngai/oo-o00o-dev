@@ -89,6 +89,9 @@ test('bootstrap Worker routing and headers', async (t) => {
     assert.equal(res.headers.get('Referrer-Policy'), 'no-referrer');
     const body = await res.text();
     assert.match(body, /curl -fsSL https:\/\/oo\.o00o\.dev \| bash/);
+    for (const platform of ['Android Termux', 'Linux', 'macOS']) {
+      assert.ok(body.includes(platform));
+    }
   });
 
   await t.test('GET /install.sh returns script regardless of User-Agent', async () => {

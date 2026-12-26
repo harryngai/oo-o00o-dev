@@ -60,12 +60,22 @@ class TestOoJobs(unittest.TestCase):
             self.mod.parse_duration("5x")
 
     def test_resolve_work_dir(self):
+        self.mod.TERMUX = True
         self.assertEqual(self.mod.resolve_work_dir("/root/projects/demo"), "/root/projects/demo")
         self.assertEqual(self.mod.resolve_work_dir(str(Path.home() / "projects" / "app")), "/root/projects/app")
         with self.assertRaises(ValueError):
             self.mod.resolve_work_dir("/")
         with self.assertRaises(ValueError):
             self.mod.resolve_work_dir("/root/projects/../etc")
+
+    def test_native_paths_and_stale_jobs(self):
+        self.mod.TERMUX = False
+        root = (Path.home() / "projects").resolve()
+        self.assertEqual(self.mod.resolve_work_dir(str(root / "app")), str(root / "app"))
+        with self.assertRaises(ValueError):
+            self.mod.resolve_work_dir(str(root / ".." / "other"))
+        self.assertTrue(self.mod.running({"running": True, "running_pid": os.getpid()}))
+        self.assertFalse(self.mod.running({"running": True}))
 
     def test_resolve_prompt_rejects_missing_path(self):
         with self.assertRaises(ValueError):
@@ -89,6 +99,8 @@ class TestOoJobs(unittest.TestCase):
                 encoding="utf-8",
             )
             stub.chmod(0o755)
+            (fake_bin / "pkg").symlink_to("proot-distro")
+            (fake_bin / "pi").symlink_to("proot-distro")
 
             prompt_file = tmp / "prompt.md"
             special_prompt = 'Check "quotes" and $(echo nope) and `tick`'
@@ -96,7 +108,8 @@ class TestOoJobs(unittest.TestCase):
 
             state_dir = tmp / "state"
             env = {
-                **os.environ,
+                "HOME": str(tmp),
+                "TERMUX_VERSION": "test",
                 "OO_STATE_DIR": str(state_dir),
                 "PATH": f"{fake_bin}:{os.environ.get('PATH', '')}",
                 "NO_COLOR": "1",
@@ -104,7 +117,7 @@ class TestOoJobs(unittest.TestCase):
 
             def run_cli(*args):
                 return subprocess.run(
-                    [sys.executable, str(SCRIPT_PATH), *args],
+                    ["bash", str(REPO_ROOT / "bin/oo"), "jobs", *args],
                     env=env,
                     capture_output=True,
                     text=True,
@@ -126,6 +139,8 @@ class TestOoJobs(unittest.TestCase):
 
             import json
             captured_argv = json.loads(capture_file.read_text(encoding="utf-8"))
+            self.assertEqual(captured_argv[:2], ["login", "debian"])
+            self.assertIn(f"{tmp}/projects:/root/projects", captured_argv)
             self.assertIn("--print", captured_argv)
             self.assertIn("--model", captured_argv)
             self.assertEqual(captured_argv[-2], "--")

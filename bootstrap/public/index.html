@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>oo-o00o-dev</title>
+  <title>oo · Pi for Termux, Linux and macOS</title>
   <style>
     :root {
       color-scheme: light dark;
@@ -85,21 +85,18 @@
 </head>
 <body>
   <main>
-    <h1>oo-o00o-dev</h1>
-    <p>Bootstrap endpoint for setting up Android Termux with <code>proot-distro</code> Debian, local-LAN OpenSSH, and <code>@earendil-works/pi-coding-agent</code>.</p>
+    <h1>oo</h1>
+    <p>Run Pi in a persistent tmux session or schedule tasks on Android Termux, Linux and macOS. The installer detects your platform locally.</p>
 
     <pre><code>curl -fsSL https://oo.o00o.dev | bash</code></pre>
 
-    <p>Download first to inspect or run without a pipe:</p>
-    <pre><code>curl -fsSL https://oo.o00o.dev/install.sh -o install.sh &amp;&amp; bash install.sh</code></pre>
-
     <ul>
-      <li>This endpoint contains no secrets and runs Termux checks locally on the device.</li>
-      <li>The bootstrap script verifies Termux, upgrades base packages, installs <code>git</code>, clones <code>harryngai/oo-o00o-dev</code>, and runs <code>setup.sh</code>.</li>
-      <li>Requests to <code>/</code> with a <code>curl/</code> User-Agent return the script directly.</li>
+      <li><strong>Linux and macOS:</strong> have Git, curl, tar, Python 3.9+ and tmux ready. Installs under your home directory, without sudo or SSH changes.</li>
+      <li><strong>Android:</strong> run inside Termux. Installs Debian via proot-distro and starts Termux OpenSSH (default port 8022). Use a trusted network.</li>
     </ul>
+    <p>Run <code>oo doctor</code> to check your setup, then <code>oo pi</code> to sign in. On native hosts, add <code>~/.local/bin</code> to your PATH if needed.</p>
 
-    <p class="meta">Inspect the script: <a href="/install.sh">/install.sh</a></p>
+    <p class="meta"><a href="/install.sh">Inspect the installer</a> · <a href="https://github.com/harryngai/oo-o00o-dev">Prerequisites and commands</a></p>
   </main>
 </body>
 </html>

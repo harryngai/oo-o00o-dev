@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
-# Fetches public hihi shared AGENTS.md/skills/references on Termux, then
-# optionally syncs them into Debian's /root/.pi/agent directory.
+# Fetch the public hihi agents tree and apply it in the active Pi runtime.
 
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-AGENTS_SRC_DIR="${AGENTS_SRC_DIR:-$HOME/.local/share/oo/sources}"
-HIHI_SLUG="harryngai/hihi"
-HIHI_DIR="$AGENTS_SRC_DIR/hihi"
+source "$REPO_DIR/scripts/platform.sh"
+HIHI_SLUG="harryngai/hihi-sh"
+HIHI_DIR="$AGENTS_SRC_DIR/hihi-sh"
 META_FILE="$AGENTS_SRC_DIR/.sync-meta"
 
 SKIP_PULL=0
@@ -19,7 +18,7 @@ Usage: bash scripts/install-agents.sh [options]
 
 Options:
   --skip-pull       Skip fetching from GitHub and reuse local cached checkout
-  --no-sync-debian  Only fetch/update source repo on Termux
+  --no-sync-debian  Only fetch/update the source checkout (used by setup)
   -h, --help        Show this help message
 EOF
 }
@@ -41,13 +40,6 @@ parse_args() {
     esac
     shift
   done
-}
-
-check_termux() {
-  if [[ -z "${TERMUX_VERSION:-}" && "${PREFIX:-}" != "/data/data/com.termux/files/usr" ]]; then
-    printf 'Error: install-agents.sh must run inside Android Termux.\n' >&2
-    exit 1
-  fi
 }
 
 sync_repo() {
@@ -78,13 +70,14 @@ main() {
   local hihi_sha="unknown"
 
   parse_args "$@"
-  check_termux
 
   mkdir -p "$AGENTS_SRC_DIR"
 
   if [[ "$SKIP_PULL" -eq 0 ]]; then
     printf 'Fetching %s (agents/)...\n' "$HIHI_SLUG"
     sync_repo "$HIHI_SLUG" "$HIHI_DIR" "agents"
+  elif [[ ! -d "$HIHI_DIR" && -f "$AGENTS_SRC_DIR/hihi/agents/AGENTS.md" ]]; then
+    HIHI_DIR="$AGENTS_SRC_DIR/hihi"
   fi
 
   if [[ ! -f "$HIHI_DIR/agents/AGENTS.md" ]]; then
@@ -99,12 +92,15 @@ main() {
 
   printf 'HIHI_SHA=%s\n' "$hihi_sha" > "$META_FILE"
 
-  if [[ "$SYNC_DEBIAN" -eq 1 ]]; then
+  if [[ "$SYNC_DEBIAN" -eq 0 ]]; then return 0; fi
+  if [[ "$OO_PLATFORM" == termux ]]; then
     proot-distro login debian \
       --shared-tmp \
       --bind "$REPO_DIR:/mnt/oo" \
       --bind "$AGENTS_SRC_DIR:/mnt/oo-agents" \
       -- bash /mnt/oo/scripts/sync-debian-agents.sh /mnt/oo-agents
+  else
+    python3 "$REPO_DIR/scripts/sync-agents.py" "$AGENTS_SRC_DIR" "$OO_PLATFORM"
   fi
 }
 
